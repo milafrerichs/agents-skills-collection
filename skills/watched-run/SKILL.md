@@ -188,15 +188,17 @@ Night Shift MCP -> store_artifact
 ```
 Don't write the plan into the repo — it lives on the execution record.
 
-Spawn a critical review subagent before writing code (default model: Opus;
-use whichever the user has indicated otherwise). Prompt: "You are a senior
-engineer doing a pre-implementation plan review. Be critical. Flag vague
-steps, missing edge cases, incorrect file assumptions, anything likely to
-break while turning the E2E tests green, and boundaries touched without a
-boundary test. End with GO / NO-GO and required changes if NO-GO."
+Before writing code, run the critical plan review in
+[references/plan-review.md](references/plan-review.md). Spawn a fresh
+read-only reviewer (never a fork; default model Opus, or whichever model the
+user has asked for). Give it the plan, the FR/NFR snapshot, the scenarios,
+the red-proof E2E tests and the repo at `RED_PROOF_SHA`, but not your own
+view of the plan. It checks the plan against the repo and replies with
+blockers, warnings and a coverage table.
 
-GO -> proceed. NO-GO -> revise once, re-store, re-review. Still NO-GO -> stop
-and flag to the user.
+GO -> proceed. NO-GO -> revise once, re-store, re-review with a new reviewer
+that checks the earlier blockers. Still NO-GO -> stop and flag to the user.
+Record each verdict with `add_note`.
 
 ### 6. Implement (TDD)
 
