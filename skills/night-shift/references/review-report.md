@@ -229,8 +229,17 @@ is no PR yet, so there's nowhere for a relative link to resolve to.
 <!-- If any id is not met, list it with its recorded status and note. -->
 
 <h2>Test Results</h2>
-<p>PASS — 24 tests, 0 failed — npm test</p>
-<pre>…last 10 lines of output…</pre>
+<p>Red proof: <code>&lt;RED_PROOF_SHA&gt;</code> — 3 E2E tests (SC-01..SC-03), each
+   failing on an assertion on the base. Scenarios: ticket's own / agent-derived.</p>
+<table>
+  <tr><th>G3</th><th>Baseline</th><th>Final</th></tr>
+  <tr><td>just e2e</td><td>PASS 12/12</td><td>PASS 15/15</td></tr>
+  <tr><td>just boundary</td><td>PASS 4/4</td><td>PASS 5/5</td></tr>
+  <tr><td>just verify</td><td>PASS 210/210</td><td>PASS 224/224</td></tr>
+</table>
+<p>Boundaries touched → boundary tests: Lemlist → lemlist.boundary.test.ts.
+   Resting on <code>asserted</code>: none.</p>
+<pre>…last 10 lines of each failing or notable output…</pre>
 
 <h2>Known Issues</h2>
 <p>None.</p>

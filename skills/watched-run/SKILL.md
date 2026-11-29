@@ -177,7 +177,8 @@ boundary test, fake or tape for each) ·
 8. Requirements coverage (every FR -> scenario id -> E2E test; every NFR ->
 implementation step and `tested` / `demonstrated` evidence).
 Do not mark a ticket requirement out of scope without an explicit scope change
-from the user.
+from the user. Keep the numbered step labels from item 5 stable — they become
+the `planCheck` rows in step 8.
 
 ```
 Night Shift MCP -> store_artifact
@@ -285,7 +286,12 @@ This is where "what does this code do, what are the risk factors, explain
 the critical pieces" gets captured — in the execution's review record,
 anchored to actual lines, not in a scratch file.
 
-**Self-review**: fix findings from your own read, re-run tests, then:
+**Self-review**: review the diff against the `clean-code` skill (naming,
+function length, single responsibility, error handling) and the
+`sandi-metz-reviewer` skill (responsibilities, Law of Demeter, message
+passing) — the same two lenses night-shift uses, so `selfReview` rows mean
+the same thing on every execution. Fix the findings (never by touching an
+E2E test file), re-run G3, then:
 ```
 Night Shift MCP -> store_review_report
   execution_id: <execution_id>
