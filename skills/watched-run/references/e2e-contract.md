@@ -234,7 +234,10 @@ exit status, pass/fail counts):
 | `just boundary` | validation |
 | `just verify` | lint, build, unit/integration (the TDD tests) |
 
-All three must pass. Then check by hand and record what you found:
+All three must pass. Then the following checks are made and recorded. The
+first is a command the producer runs. The `acceptance-verifier` makes the
+rest, so the producer does not judge its own work (see
+[verify-and-review.md](verify-and-review.md#the-requirement-audit)):
 
 - [ ] `git diff "$RED_PROOF_SHA"..HEAD -- <E2E test files>` is empty. Stub
       fakes are excluded from this check.
