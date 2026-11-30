@@ -71,17 +71,23 @@ Run reviewers concurrently when possible. Wait for every required process to
 finish and inspect its output and status; empty output, a timeout, or an
 incomplete review is not approval.
 
-Triage findings, fix actionable defects, and document any rejected finding
-with a concrete rationale. Re-run relevant tests after fixes, commit them,
-and repeat the required reviews on the new candidate before shipping. If
-blocked or repeated failures prevent completion, record the outstanding
-findings and report/block the task rather than declaring it reviewed.
+Save each reviewer's full output and exit status under
+`$RUN_DIR/reviews/<REVIEW_SHA>/`, outside the repo.
 
-Store full outputs and dispositions via `store_artifact` (`artifact_type:
-"review"`), labeled by reviewer and reviewed SHA; record Claude's exception
-when applicable. Keep `store_review_report` as the producer's self-assessment.
-Use the existing distinct critic ID to store a consolidated, attributed
-`store_critic_report` for the final reviewed SHA, preserving file/line anchors
-and the most severe unresolved verdict. An empty findings list is valid only
-when the required reviews completed and found no remaining issues. Include
-reviewer statuses and outstanding findings in the final handoff.
+**In a watched run the producer does not triage.** Hand the reviews directory
+to the `review-arbiter` subagent, which verifies every finding against the
+code, decides `must_fix` / `deferred` / `rejected` / `noted`, stores each raw
+output via `store_artifact` (`artifact_type: "review"`, labeled by reviewer
+and SHA), and stores the consolidated, attributed `store_critic_report` under
+the distinct critic ID, anchored to `REVIEW_SHA`. The producer fixes only
+`must_fix` items, re-runs the gate and the requirement audit, commits, and
+repeats the required reviews on the new candidate. Brief, dispositions, and
+the round budget are in [verify-and-review.md](verify-and-review.md). Record
+Claude's exception when applicable, and keep `store_review_report` as the
+producer's self-assessment.
+
+If blocked, repeated failures, or the round budget prevent completion, record
+the outstanding findings and stop and ask the user (unattended: block the
+task) rather than declaring it reviewed. An empty findings list is valid only
+when the required reviews completed and nothing survived verification.
+Include reviewer statuses and outstanding findings in the final handoff.

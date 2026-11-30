@@ -10,9 +10,17 @@ This repo is also a Claude Code plugin marketplace
 description is always in context, so it triggers on its own instead of waiting
 for a `get_skill` call, and its `references/` files are read from disk.
 
-| Plugin        | Skill source            |
-|---------------|-------------------------|
-| `watched-run` | `skills/watched-run/`   |
+| Plugin        | Skills                                          | Agents                                  |
+|---------------|-------------------------------------------------|-----------------------------------------|
+| `watched-run` | `skills/watched-run/`, `skills/verification-gate/` | `acceptance-verifier`, `review-arbiter` |
+
+The `watched-run` entry uses the repository root as its source, because
+`watched-run` calls the gate script in `skills/verification-gate/scripts/` and
+spawns two subagents from `agents/`. A plugin can only load files inside its
+own root. Only the listed skills load. The `agents` list does not restrict
+anything, though: Claude Code also loads every other file in `agents/`, so the
+other agents in this collection come along under the `watched-run:` namespace.
+`claude plugin details watched-run` shows what loaded.
 
 Install (Claude Code 2.1.275 or later):
 

@@ -3,8 +3,10 @@ name: watched-run
 description: >
   Default workflow for real implementation work in a watched (human-present)
   local session: ticket, plan and critical plan review, TDD, early CodeRabbit
-  CLI review, independent Codex/Claude CLI reviews, hunk-anchored Night Shift
-  MCP records, PR, and CI/review iteration. Trigger on build, implement, fix,
+  CLI review, a deterministic verification gate and an independent
+  requirement audit, independent Codex/Claude CLI reviews adjudicated by a
+  review arbiter in bounded rounds, hunk-anchored Night Shift MCP records, PR,
+  and CI/review iteration. Trigger on build, implement, fix,
   add, or change-functionality requests and explicit watched-run invocations.
   Exclude standalone scripts and throwaway utilities not meant to ship as
   product functionality; if that boundary is unclear, ask once and follow
@@ -22,6 +24,13 @@ when Claude is the producer), then follow CI + CodeRabbit on the PR.
 The Night Shift MCP is used only in its **record-only** mode
 (`create_execution`) to capture the plan and hunk-anchored explanations of
 what the code does and why — it never enters the autonomous queue.
+
+The producer never grades its own work. Whether the change is verified is
+decided by a gate script and the `acceptance-verifier` subagent, not by the
+session that wrote the code. What happens to each reviewer finding is decided
+by the `review-arbiter` subagent. The producer builds, fixes, and records.
+Procedures, flag handling, and budgets are in
+[references/verify-and-review.md](references/verify-and-review.md).
 
 ## Scope — when this runs
 
@@ -47,17 +56,22 @@ opt-in. Concretely:
 1. TICKET    - Linear:get_issue(id) -> title, description, acceptance criteria, labels
 2. RECORD    - create_execution(linear_issue_id) -> execution_id (record-only, never queued)
                -> get_issue_spec -> FR/NFR snapshot (derive_requirements if the ticket has none)
-3. PLAN      - write implementation plan; store_artifact; critical subagent review (GO/NO-GO)
-4. IMPLEMENT - TDD: red -> green -> refactor; start CodeRabbit CLI on the first coherent diff
-5. VERIFY    - run tests/lint; confirm every FR/NFR is actually met
-               -> record_requirement_status per id as it is verified
+               -> RUN_DIR outside the repo, spec.json
+3. PLAN      - write implementation plan + plan-files.txt; store_artifact;
+               critical subagent review (GO/NO-GO)
+4. IMPLEMENT - branch; gate.sh baseline; TDD: red -> green -> refactor;
+               start CodeRabbit CLI on the first coherent diff
+5. VERIFY    - commit; gate.sh check + red-proof (exit codes, not opinion);
+               acceptance-verifier audits every FR/NFR -> acceptance.json
+               -> record_requirement_status per id from acceptance.json
 6. REVIEW    - self-review; store_review_report with hunk-annotated explanations;
                CodeRabbit + Codex + Claude CLI reviews (Claude skipped if producer)
-               -> store_critic_report with attributed, risk-flagged annotations
-7. SHIP      - commit, push, open a PR; complete_execution (record only, not a queue exit)
-               -> check requirement_gaps
-8. CI/REVIEW - wait for CI + CodeRabbit; address every comment (add_review_comment
-               type:"explain" for anything non-obvious you touch); repeat until green
+               -> review-arbiter verifies findings, stores the critic report;
+               fix only must_fix; at most 3 rounds
+7. SHIP      - push the gated, verified, reviewed SHA; open a PR;
+               complete_execution (record only, not a queue exit) -> check requirement_gaps
+8. CI/REVIEW - wait for CI + CodeRabbit; bot findings go to the arbiter, human
+               comments are requests; 2 CI fix attempts, then ask
 9. REPORT    - summarize what changed, link the PR + execution record, note open items
 ```
 
@@ -97,6 +111,19 @@ against the snapshot, tell the user, and mention the drift in the review
 report's `outro`. Use ids exactly as returned (unnumbered bullets get `FR-U1`
 style ids).
 
+Create the run directory and save the snapshot there. Everything the gate,
+the verifier, and the arbiter read or write lives here, never in the repo:
+
+```bash
+RUN_DIR="${FACTORY_HOME:-$HOME/.factory}/runs/<execution_id>"
+mkdir -p "$RUN_DIR"
+# write the get_issue_spec response to "$RUN_DIR/spec.json"
+```
+
+Shell variables do not carry between commands, so write the literal
+`RUN_DIR` path into later commands. Re-save `spec.json` whenever you re-call
+`get_issue_spec`.
+
 **No requirements on the ticket.** When `requirements_source` is `"none"`,
 write them yourself from the acceptance criteria and description, show the
 list to the user, and once they confirm, store them:
@@ -129,6 +156,9 @@ Night Shift MCP -> store_artifact
   content:        <full plan markdown>
 ```
 Don't write the plan into the repo — it lives on the execution record.
+Write the affected files (test files and new files included) to
+`$RUN_DIR/plan-files.txt`, one path or git glob per line; the gate flags any
+changed file outside it.
 
 Spawn a critical review subagent before writing code (default model: Opus;
 use whichever the user has indicated otherwise). Prompt: "You are a senior
@@ -146,22 +176,59 @@ required CLIs before implementing. Start CodeRabbit CLI as soon as the first
 coherent implementation diff exists; collect findings while continuing work.
 Do not defer it until verification, push, or PR creation.
 
+The gate script ships with this plugin. Use this copy, never one inside the
+target repo:
+
+```
+${CLAUDE_PLUGIN_ROOT}/skills/verification-gate/scripts/gate.sh
+```
+
+If that line still reads `${CLAUDE_PLUGIN_ROOT}` literally, the skill was not
+loaded as a plugin: use `skills/verification-gate/scripts/gate.sh` in a
+checkout of this skills collection, or ask the user where it is.
+
 Red -> Green -> Refactor per plan step, on a normal feature branch (no
-worktree needed for a watched local run):
+worktree needed for a watched local run). Right after creating the branch,
+record whether the base was green — without it, a red test later proves
+nothing (setup in
+[references/verify-and-review.md](references/verify-and-review.md#the-gate)):
 ```bash
 git checkout -b <type>/<slug>   # e.g. feat/user-search-endpoint
+source <RUN_DIR>/gate.env && "$GATE" baseline
 ```
+If the base is red, stop and tell the user before writing code: the repo is
+broken before this ticket.
 
 ### 5. Verify
 
-Run the repo's actual test/lint commands (see root CLAUDE.md / AGENTS.md).
-When a ticket is associated with the work, verify every functional requirement
-(FR) and non-functional requirement (NFR) from that ticket against concrete
-evidence. Fix anything unmet; if a requirement cannot be met or verified, report
-the blocker and do not ship or mark the work complete.
+"Tests pass and I walked the requirements" is the producer's opinion of its
+own work. Verification here is two things the producer cannot influence: the
+gate script's exit codes and diff facts, then an independent audit of every
+requirement. Full procedure:
+[references/verify-and-review.md](references/verify-and-review.md).
 
-Record each requirement on the execution **as you verify it** — one call per
-id, straight after checking it, never batched at the end:
+1. **Commit the candidate.** The gate refuses a dirty tree; a gate result
+   describes one SHA.
+2. **Run the gate.** `source <RUN_DIR>/gate.env && "$GATE" check`, then the
+   same with `red-proof`. A hard
+   failure (`verify_failed`, `dirty_tree`, `no_changes`, `focused_tests`,
+   `secret_suspected`) means fix and re-run — there is nothing to weigh.
+   Flags need a decision: take each to the user as the reference describes
+   (observed tier 2, deleted or skipped tests, tooling config, out-of-plan
+   files, oversized diff, red proof `not_red`). Read `gate.json`, not the
+   logs, unless something failed.
+3. **Run the audit.** Spawn `acceptance-verifier` with the spec, the repo at
+   the checked SHA, `gate.json`, `red-proof.json`, and `plan-files.txt` — not
+   your plan narrative or your own view of which requirements are met. It
+   finds and runs its own evidence and writes `$RUN_DIR/acceptance.json`
+   with a verdict: `PASS`, `FAIL` (a fix list), or `INCONCLUSIVE` (something
+   cannot be checked here — ask the user how to verify it, never count it as
+   passed). Two fix attempts per failure, then stop and ask the user.
+
+Record each requirement from `acceptance.json` as soon as the verifier
+returns — one call per id, using the strength-to-status mapping in the
+reference. The verifier's file is the evidence; never record from memory or
+from your own reading of the code:
 
 ```
 Night Shift MCP -> record_requirement_status
@@ -169,8 +236,8 @@ Night Shift MCP -> record_requirement_status
   agent_id:       "watched-run-YYYYMMDD-NNN"
   requirement_id: "FR-001"          # an id from the get_issue_spec snapshot
   status:         met | partial | unmet | not_verifiable | descoped
-  note:           "<why — required for anything but met>"
-  commit_sha:     "$(git rev-parse HEAD)"
+  note:           "acceptance-verifier: <strength> — <why; required for anything but met>"
+  commit_sha:     "<the SHA the verifier checked>"
   anchors:        [ { file: "<repo-relative path>", newRange: [start, end] } ]
   evidence:       [ { kind: test | command | code | manual,
                       ref: "<test name / command / code ref / manual check>",
@@ -178,22 +245,25 @@ Night Shift MCP -> record_requirement_status
 ```
 
 - `anchors` point at where the code satisfies it (new-file line ranges);
-  `evidence` is what proves it — prefer a test, then a command, then a code
-  ref; `manual` only when nothing automatable exists.
+  `evidence` is the verifier's evidence for that row.
 - Record `partial` / `unmet` / `not_verifiable` honestly before fixing or
   reporting the blocker — not instead of it.
 - `descoped` needs human approval and counts as a gap until given; use it only
   when the ticket or the user explicitly puts the requirement out of scope,
   and say which in `note`.
 - Calls are appended; the latest per id in the current round wins. Re-record
-  an id whenever a fix changes its status or evidence. Every snapshot id left
-  unrecorded is marked `missing`.
+  every id after each re-audit. Every snapshot id left unrecorded is marked
+  `missing`.
 
 Also list the FR/NFR strings in the review report's `requirements` field
-(step 6). Once every id is recorded `met`, explicitly note: "All functional
-and non-functional requirements of <ticket ID> are met." Include this
-confirmation in the PR description and final report, and recheck it after
-review fixes.
+(step 6). Store the gate result and the acceptance table with the execution
+(`store_artifact`, `artifact_type: "summary_notes"`).
+
+"All functional and non-functional requirements of <ticket ID> are met." is
+written only when `acceptance.json` says `PASS`, copied from its `statement`
+— never originated by the producer. Include it in the PR description and the
+final report. After any later change to the branch, re-run the gate and the
+audit; the sentence describes one SHA.
 
 ### 6. Review — self and independent CLI reviews, all hunk-anchored
 
@@ -222,15 +292,22 @@ attach it to 1-3 non-obvious lines per file, not every line.
 **Independent CLI reviews:** follow
 [references/cli-reviews.md](references/cli-reviews.md): CodeRabbit plus a fresh
 Codex CLI review and a fresh Claude CLI review, unless Claude produced the
-code. Commit the candidate before reviewing, resolve findings, and obtain
-reviews of the final candidate before shipping. Store full outputs as review
-artifacts and consolidate attributed findings under the distinct critic ID,
-anchored to the reviewed commit:
+code. Commit the candidate, capture `REVIEW_SHA`, and save each reviewer's full
+output and exit status under `$RUN_DIR/reviews/<REVIEW_SHA>/`.
+
+**Adjudication is not yours.** Spawn `review-arbiter` with the execution id,
+the critic agent id `watched-run-critic-YYYYMMDD-NNN`, the repo at
+`REVIEW_SHA`, the base ref, `$RUN_DIR/spec.json`, the reviews directory, and
+the round number. It checks every reviewer finished, verifies each finding
+against the code, sets severity from consequence, and decides `must_fix` /
+`deferred` / `rejected` / `noted`. It stores each raw output
+(`store_artifact`, `artifact_type: "review"`) and the attributed critic report
+anchored to `REVIEW_SHA`:
 ```
 Night Shift MCP -> store_critic_report
   execution_id: <execution_id>
   agent_id:     "watched-run-critic-YYYYMMDD-NNN"
-  commit_sha:   "$(git rev-parse HEAD)"
+  commit_sha:   "<REVIEW_SHA>"
   verdict:      approve | approve_with_nits | request_changes
   confidence:   <0-100>
   summary:      "<overall takeaway>"
@@ -238,15 +315,26 @@ Night Shift MCP -> store_critic_report
     { newRange: [start, end], summary, rationale?, severity: blocker|warn|nit, tags? }
   ] } ]
 ```
-`severity` + `rationale` is the risk-factor callout — concrete, not vague.
-Empty `files: []` is a valid, honest clean review.
+It also writes `dispositions.json` and `fix-list.md` beside the raw outputs.
+Empty `files: []` is valid only when every required review completed and
+nothing survived verification.
+
+**Rounds end.** Fix only what `fix-list.md` says. Do not apply `noted` or
+`deferred` items in this run — list them for the user, who can ask for them.
+If you disagree with a `must_fix`, write `rebuttal.md` in the next round's
+reviews directory instead of ignoring it. After the fixes: commit, re-run the
+gate and the audit (step 5), and run the full required reviews and the arbiter
+on the new SHA. From round 2, only blockers can be `must_fix`. At most three
+rounds; if round 3 still leaves a `must_fix`, stop and ask the user. Never ship
+a SHA that the required reviewers and the arbiter did not see.
 
 ### 7. Ship
 
-Ship only after every ticket FR/NFR is verified as met, the confirmation is
-recorded, the required CLI reviews complete, and actionable findings are
-resolved. If the commit below changes the reviewed candidate, repeat the
-final reviews before pushing.
+Ship only when all of these describe the same SHA: `gate.json` verdict
+`pass` with every flag resolved, `acceptance.json` verdict `PASS`, and
+`dispositions.json` with no open `must_fix`. If the commit below changes that
+SHA, go back to step 5 before pushing. After the push, check the remote branch
+tip equals that SHA.
 
 ```bash
 git add -A
@@ -291,9 +379,21 @@ gh pr checks <PR-number> --watch
 gh api repos/:owner/:repo/pulls/<PR-number>/comments
 gh api repos/:owner/:repo/pulls/<PR-number>/reviews
 ```
-For each comment: restate it as a concrete scoped edit, make the smallest
-fix, and if it touches something non-obvious, leave an inline explain note
-on the execution record:
+**CI.** For a failing check: read the log, make the smallest fix, repeat.
+Two fix attempts per failing check, then stop and show the user the failure
+and what you tried.
+
+**Comments.** Sort them by author:
+
+- **Review bots** (CodeRabbit on the PR): their findings are claims to check,
+  not orders. Save them under `$RUN_DIR/reviews/<pr-head-sha>/` and hand them
+  to `review-arbiter` as a round; fix only its `must_fix`. These rounds count
+  toward the three-round limit of step 6.
+- **People** (the user or another collaborator): a request from the human
+  side. Restate it as a concrete scoped edit and make the smallest fix.
+
+When a fix touches something non-obvious, leave an inline explain note on the
+execution record:
 ```
 Night Shift MCP -> add_review_comment
   execution_id: <execution_id>
@@ -303,19 +403,23 @@ Night Shift MCP -> add_review_comment
   newRange:     [start, end]
   body:         "<why this change / what it protects against>"
 ```
-Commit naming the comment it resolves, re-run `record_requirement_status`
-for any requirement whose status or evidence the fix changed, repeat the
-final CLI reviews on the new candidate before pushing, push (no force-push), re-run
-`gh pr checks --watch`; loop until green or nothing addressable without a
-human decision. Stale/ambiguous comments: say so, don't guess.
+Commit naming the comment it resolves, then go back through step 5 (gate,
+audit, `record_requirement_status`) and step 6 (required reviews and the
+arbiter on the new SHA) before pushing. Push (no force-push), re-run
+`gh pr checks --watch`; loop until green, a budget runs out, or nothing is
+addressable without a human decision. Stale/ambiguous comments: say so, don't
+guess.
 
 ### 9. Report
 
 What was built, PR link, CI status, comments addressed, requirements tally
 (`<X>/<Y> FR, <A>/<B> NFR met`, source ticket or agent_derived, any
-`requirement_gaps`), CLI reviewer statuses
-(and any Claude-producer exception), pointer to the
-execution record (plan + review + critic findings), anything left open.
+`requirement_gaps`, any requirement resting on `asserted` evidence), gate
+result (flags and how each was resolved, observed tier, red proof), CLI
+reviewer statuses (and any Claude-producer exception), review rounds used and
+the arbiter's counts per disposition, `deferred` and `noted` findings for the
+user to decide on, pointer to the execution record (plan + review + critic
+findings), anything left open.
 
 ## Guardrails (always)
 
@@ -327,4 +431,8 @@ execution record (plan + review + critic findings), anything left open.
 | Expose secrets/credentials in commits |
 | Run destructive DB migrations |
 | Expand a review comment into unrequested scope |
+| Grade your own work: write the "requirements met" sentence yourself, or decide which reviewer findings to reject |
+| Weaken, skip, delete, or focus tests, or edit the verify command, to get the gate green |
+| Run the gate from a copy inside the target repo |
+| Start another fix or review round after the budget — ask the user |
 | Call `claim_execution` / `get_queue` for this record (it must stay unqueued) |
