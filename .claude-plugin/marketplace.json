@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "watched-run",
-      "description": "Default workflow for human-present implementation work: Linear ticket, reviewed plan, TDD, a deterministic verification gate and an independent requirement audit, CodeRabbit/Codex/Claude CLI reviews adjudicated by a review arbiter, Night Shift MCP record-only execution, PR and CI iteration.",
+      "description": "Default workflow for human-present implementation work: Linear ticket, red-proof E2E tests from a separate test author, scenario-based plan, TDD implementation, a deterministic verification gate with E2E and boundary-test verification and an independent requirement audit, CodeRabbit/Codex/Claude CLI reviews adjudicated by a review arbiter, Night Shift MCP record-only execution, PR and CI iteration.",
       "source": "./",
       "strict": false,
       "skills": [

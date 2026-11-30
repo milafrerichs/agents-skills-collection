@@ -2,11 +2,12 @@
 name: watched-run
 description: >
   Default workflow for real implementation work in a watched (human-present)
-  local session: ticket, plan and critical plan review, TDD, early CodeRabbit
-  CLI review, a deterministic verification gate and an independent
-  requirement audit, independent Codex/Claude CLI reviews adjudicated by a
-  review arbiter in bounded rounds, hunk-anchored Night Shift MCP records, PR,
-  and CI/review iteration. Trigger on build, implement, fix,
+  local session: ticket, baseline, red-proof E2E tests from a separate test
+  author, scenario-based plan and critical plan review, TDD implementation,
+  a deterministic verification gate with E2E + boundary-test verification and
+  an independent requirement audit, early CodeRabbit CLI review, independent
+  Codex/Claude CLI reviews adjudicated by a review arbiter in bounded rounds,
+  hunk-anchored Night Shift MCP records, PR, and CI/review iteration. Trigger on build, implement, fix,
   add, or change-functionality requests and explicit watched-run invocations.
   Exclude standalone scripts and throwaway utilities not meant to ship as
   product functionality; if that boundary is unclear, ask once and follow
@@ -18,7 +19,13 @@ description: >
 # Watched Run
 
 A watched (human-present) single-ticket development session. Ticket content
-comes from Linear directly. Start CodeRabbit CLI review during implementation;
+comes from Linear directly. Testing follows
+[references/e2e-contract.md](references/e2e-contract.md). E2E acceptance
+scenarios define the work, organise the plan and verify the result. They are
+written and committed by a separate test author before implementation, one
+test per scenario. Implementation itself is TDD (red -> green -> refactor with
+unit/integration tests). Boundary tests validate every external boundary. That contract wins over anything below or in AGENTS.md that
+conflicts with it. Start CodeRabbit CLI review during implementation;
 require independent Codex and Claude CLI reviews before shipping (skip Claude
 when Claude is the producer), then follow CI + CodeRabbit on the PR.
 The Night Shift MCP is used only in its **record-only** mode
@@ -26,11 +33,11 @@ The Night Shift MCP is used only in its **record-only** mode
 what the code does and why — it never enters the autonomous queue.
 
 The producer never grades its own work. Whether the change is verified is
-decided by a gate script and the `acceptance-verifier` subagent, not by the
-session that wrote the code. What happens to each reviewer finding is decided
-by the `review-arbiter` subagent. The producer builds, fixes, and records.
-Procedures, flag handling, and budgets are in
-[references/verify-and-review.md](references/verify-and-review.md).
+decided by the gate script, the test commands' exit codes, and the
+`acceptance-verifier` subagent, not by the session that wrote the code. What
+happens to each reviewer finding is decided by the `review-arbiter` subagent.
+The producer builds, fixes, and records. Procedures, flag handling, and
+budgets are in [references/verify-and-review.md](references/verify-and-review.md).
 
 ## Scope — when this runs
 
@@ -57,22 +64,29 @@ opt-in. Concretely:
 2. RECORD    - create_execution(linear_issue_id) -> execution_id (record-only, never queued)
                -> get_issue_spec -> FR/NFR snapshot (derive_requirements if the ticket has none)
                -> RUN_DIR outside the repo, spec.json
-3. PLAN      - write implementation plan + plan-files.txt; store_artifact;
+3. BASELINE  - branch at base; gate.sh baseline (just verify) + just e2e / just boundary
+               all pass on the base
+4. E2E RED   - scenarios confirmed; separate test author (spec + base only, never the plan)
+               commits one E2E test per scenario; each fails on an assertion -> RED_PROOF_SHA
+5. PLAN      - write implementation plan + plan-files.txt; store_artifact;
                critical subagent review (GO/NO-GO)
-4. IMPLEMENT - branch; gate.sh baseline; TDD: red -> green -> refactor;
-               start CodeRabbit CLI on the first coherent diff
-5. VERIFY    - commit; gate.sh check + red-proof (exit codes, not opinion);
-               acceptance-verifier audits every FR/NFR -> acceptance.json
-               -> record_requirement_status per id from acceptance.json
-6. REVIEW    - self-review; store_review_report with hunk-annotated explanations;
+6. IMPLEMENT - TDD per plan step (red -> green -> refactor) toward the red E2E scenarios;
+               boundary test per touched boundary; never edit E2E files; fix loop stops
+               after 2 rounds without fewer failures; CodeRabbit on first diff
+7. VERIFY G3 - commit; gate.sh check (just verify + diff checks), just e2e, just boundary,
+               reported separately; E2E diff empty; gate.sh red-proof (TDD tests);
+               acceptance-verifier does the hand checks and audits every FR/NFR
+               -> acceptance.json -> record_requirement_status per id from it
+8. REVIEW    - self-review; store_review_report with hunk-annotated explanations;
                CodeRabbit + Codex + Claude CLI reviews (Claude skipped if producer)
                -> review-arbiter verifies findings, stores the critic report;
                fix only must_fix; at most 3 rounds
-7. SHIP      - push the gated, verified, reviewed SHA; open a PR;
+9. SHIP      - push the SHA that G3, the audit and the arbiter all describe; open a PR;
                complete_execution (record only, not a queue exit) -> check requirement_gaps
-8. CI/REVIEW - wait for CI + CodeRabbit; bot findings go to the arbiter, human
-               comments are requests; 2 CI fix attempts, then ask
-9. REPORT    - summarize what changed, link the PR + execution record, note open items
+10. CI/REVIEW - wait for CI + CodeRabbit; bot findings go to the arbiter, human comments
+               are requests, E2E change requests are TEST_DISPUTEs; 2 CI fix attempts,
+               then ask
+11. REPORT   - summarize what changed, link the PR + execution record, note open items
 ```
 
 ### 1. Get the ticket
@@ -105,7 +119,7 @@ Night Shift MCP -> get_issue_spec
 
 `functional_requirements` / `non_functional_requirements` (each `{id, text}`)
 are the requirements contract for the run and the only ids
-`record_requirement_status` (step 5) accepts. They are a snapshot, not the
+`record_requirement_status` (step 7) accepts. They are a snapshot, not the
 live ticket: if `spec_drift` lists added / removed / reworded ids, keep working
 against the snapshot, tell the user, and mention the drift in the review
 report's `outro`. Use ids exactly as returned (unnumbered bullets get `FR-U1`
@@ -140,11 +154,72 @@ They are stored as `agent_derived` with ids `FR-U1…` / `NFR-U1…`; re-call
 `get_issue_spec` to pick them up. The server rejects this when the ticket has
 its own requirements — never use it to replace or extend those.
 
-### 3. Plan + plan review
+### 3. Baseline
+
+Create the branch at the PR target (base) before anything else. No worktree is
+needed for a watched local run:
+```bash
+git checkout -b <type>/<slug>   # e.g. feat/user-search-endpoint
+BASE_SHA=$(git rev-parse HEAD)
+```
+The gate script ships with this plugin. Use this copy, never one inside the
+target repo:
+
+```
+${CLAUDE_PLUGIN_ROOT}/skills/verification-gate/scripts/gate.sh
+```
+
+If that line still reads `${CLAUDE_PLUGIN_ROOT}` literally, the skill was not
+loaded as a plugin: use `skills/verification-gate/scripts/gate.sh` in a
+checkout of this skills collection, or ask the user where it is. Write
+`<RUN_DIR>/gate.env` as described in
+[references/verify-and-review.md](references/verify-and-review.md#the-gate).
+
+On the base, run `source <RUN_DIR>/gate.env && "$GATE" baseline` (it runs
+`just verify` on the base in a throwaway worktree and writes
+`baseline.json`), then `just e2e` and `just boundary`. Record each result
+separately (`add_note`). All three must pass. If one fails, stop and report
+it. If the `e2e` or `boundary` recipe is missing, ask the user before
+adding it (Justfiles are tier 2). See
+[references/e2e-contract.md](references/e2e-contract.md#baseline-before-work-starts).
+
+### 4. E2E red proof (separate test author)
+
+Follow [references/e2e-contract.md](references/e2e-contract.md) for the
+details:
+
+1. Confirm the acceptance scenarios (Given/When/Then, with ids, each mapped
+   to the FRs it covers). If the ticket has none, derive them and get the
+   user's confirmation.
+2. Spawn a **fresh** test-author subagent (never a fork) that sees only the
+   spec and the repo at `BASE_SHA`, never the plan. Also give it the
+   contract's test-writing rules and the repo's stack guide, e.g.
+   [references/encore-e2e.md](references/encore-e2e.md) for an Encore repo. It writes one E2E test per
+   scenario, named by scenario id, and commits them by themselves. If a
+   scenario uses an external service that has no fake on the base, the
+   author may add a minimal **stub fake** in the same commit, so the test
+   fails on its assertion instead of on setup.
+3. Run `just e2e`. Every scenario test must fail on an assertion, not on a
+   setup error. Record `RED_PROOF_SHA`, the E2E test file list and each
+   failure line on the execution.
+
+From here on, the implementer never edits the E2E test files. It takes
+over stub fakes and turns each into a real fake test-first, through that
+boundary's boundary test. If one looks wrong,
+raise a `TEST_DISPUTE` with evidence and stop. The author may revise it once.
+
+### 5. Plan + plan review
+
+Organise the plan around the acceptance scenarios: each step names the
+scenario(s) it moves toward green.
 
 Cover: 1. Goal · 2. Affected files · 3. Data/type changes · 4. Test strategy
-(TDD) · 5. Implementation steps · 6. Edge cases & risks · 7. Out of scope ·
-8. Requirements coverage (every ticket FR/NFR -> implementation step and verification evidence).
+(which red-proof E2E scenario each step moves forward; the TDD unit/integration
+tests each step starts with; the boundaries the change touches and the
+boundary test, fake or tape for each) ·
+5. Implementation steps · 6. Edge cases & risks · 7. Out of scope ·
+8. Requirements coverage (every FR -> scenario id -> E2E test; every NFR ->
+implementation step and `tested` / `demonstrated` evidence).
 Do not mark a ticket requirement out of scope without an explicit scope change
 from the user.
 
@@ -157,76 +232,95 @@ Night Shift MCP -> store_artifact
 ```
 Don't write the plan into the repo — it lives on the execution record.
 Write the affected files (test files and new files included) to
-`$RUN_DIR/plan-files.txt`, one path or git glob per line; the gate flags any
-changed file outside it.
+`<RUN_DIR>/plan-files.txt`, one path or git glob per line; the gate flags any
+changed file outside it. Include the E2E test files and stub fakes from the
+red-proof commit: the gate diffs against the base, so it sees them too.
 
-Spawn a critical review subagent before writing code (default model: Opus;
-use whichever the user has indicated otherwise). Prompt: "You are a senior
-engineer doing a pre-implementation plan review. Be critical. Flag vague
-steps, missing edge cases, incorrect file assumptions, anything likely to
-break during TDD. End with GO / NO-GO and required changes if NO-GO."
+Before writing code, run the critical plan review in
+[references/plan-review.md](references/plan-review.md). Spawn a fresh
+read-only reviewer (never a fork; default model Opus, or whichever model the
+user has asked for). Give it the plan, the FR/NFR snapshot, the scenarios,
+the red-proof E2E tests and the repo at `RED_PROOF_SHA`, but not your own
+view of the plan. It checks the plan against the repo and replies with
+blockers, warnings and a coverage table.
 
-GO -> proceed. NO-GO -> revise once, re-store, re-review. Still NO-GO -> stop
-and flag to the user.
+GO -> proceed. NO-GO -> revise once, re-store, re-review with a new reviewer
+that checks the earlier blockers. Still NO-GO -> stop and flag to the user.
+Record each verdict with `add_note`.
 
-### 4. Implement (TDD)
+### 6. Implement (TDD)
 
 Read [references/cli-reviews.md](references/cli-reviews.md) and check the
 required CLIs before implementing. Start CodeRabbit CLI as soon as the first
 coherent implementation diff exists; collect findings while continuing work.
 Do not defer it until verification, push, or PR creation.
 
-The gate script ships with this plugin. Use this copy, never one inside the
-target repo:
+Work through the plan step by step on the branch from step 3. Use TDD:
+red -> green -> refactor with unit/integration tests for each step. The
+red-proof E2E scenarios are the outer target. Run `just e2e` after each step
+to see which scenarios now pass, but don't use them instead of the inner
+tests.
 
-```
-${CLAUDE_PLUGIN_ROOT}/skills/verification-gate/scripts/gate.sh
-```
+- Build each external boundary the diff touches (third-party API, DB, queue,
+  storage) test-first too. Its boundary test checks the exact request against
+  a sandbox, fake or tape. The E2E tests use those same fakes and tapes.
+- Use sandbox or test-mode credentials only.
+- Never edit, skip or weaken an E2E test file. Raise `TEST_DISPUTE` instead.
+- **Fix loop:** after each round, log the number of failing tests. Keep going
+  while it drops. After two rounds in a row without a drop, or when the
+  wall-clock budget runs out, stop and show the user the failures.
 
-If that line still reads `${CLAUDE_PLUGIN_ROOT}` literally, the skill was not
-loaded as a plugin: use `skills/verification-gate/scripts/gate.sh` in a
-checkout of this skills collection, or ask the user where it is.
-
-Red -> Green -> Refactor per plan step, on a normal feature branch (no
-worktree needed for a watched local run). Right after creating the branch,
-record whether the base was green — without it, a red test later proves
-nothing (setup in
-[references/verify-and-review.md](references/verify-and-review.md#the-gate)):
-```bash
-git checkout -b <type>/<slug>   # e.g. feat/user-search-endpoint
-source <RUN_DIR>/gate.env && "$GATE" baseline
-```
-If the base is red, stop and tell the user before writing code: the repo is
-broken before this ticket.
-
-### 5. Verify
+### 7. Verify (G3)
 
 "Tests pass and I walked the requirements" is the producer's opinion of its
-own work. Verification here is two things the producer cannot influence: the
-gate script's exit codes and diff facts, then an independent audit of every
-requirement. Full procedure:
+own work. G3 is made of things the producer cannot influence: exit codes,
+diff facts, and an independent audit. Full procedure:
 [references/verify-and-review.md](references/verify-and-review.md).
 
-1. **Commit the candidate.** The gate refuses a dirty tree; a gate result
+1. **Commit the candidate.** The gate refuses a dirty tree; every result below
    describes one SHA.
-2. **Run the gate.** `source <RUN_DIR>/gate.env && "$GATE" check`, then the
-   same with `red-proof`. A hard
-   failure (`verify_failed`, `dirty_tree`, `no_changes`, `focused_tests`,
-   `secret_suspected`) means fix and re-run — there is nothing to weigh.
-   Flags need a decision: take each to the user as the reference describes
-   (observed tier 2, deleted or skipped tests, tooling config, out-of-plan
-   files, oversized diff, red proof `not_red`). Read `gate.json`, not the
-   logs, unless something failed.
-3. **Run the audit.** Spawn `acceptance-verifier` with the spec, the repo at
-   the checked SHA, `gate.json`, `red-proof.json`, and `plan-files.txt` — not
-   your plan narrative or your own view of which requirements are met. It
-   finds and runs its own evidence and writes `$RUN_DIR/acceptance.json`
+2. **Run the checks and report each result separately** (command, exit
+   status, pass/fail counts):
+   - `source <RUN_DIR>/gate.env && "$GATE" check`: runs `just verify` (lint,
+     build, unit) and the diff checks, and writes `gate.json`;
+   - `just e2e` (acceptance) and `just boundary` (validation);
+   - `git diff "$RED_PROOF_SHA"..HEAD -- <E2E test files>` must be empty
+     (stub fakes are excluded);
+   - `"$GATE" red-proof`: the TDD tests fail on the base source.
+
+   All of `just verify`, `just e2e` and `just boundary` must pass. A gate
+   hard failure (`verify_failed`, `dirty_tree`, `no_changes`,
+   `focused_tests`, `secret_suspected`) or a non-empty E2E diff means fix and
+   re-run; there is nothing to weigh. Gate flags need a decision: take each
+   to the user as the reference describes. Read `gate.json`, not the logs,
+   unless something failed.
+3. **Run the audit.** Spawn `acceptance-verifier` with the spec, the
+   scenarios, the E2E test files, stub fakes and `RED_PROOF_SHA`, the repo at
+   the checked SHA, `gate.json`, `red-proof.json`, the `just e2e` / `just
+   boundary` output, and `plan-files.txt`. Do not give it your plan
+   narrative or your own view of which requirements are met. It does the
+   hand checks in
+   [references/e2e-contract.md](references/e2e-contract.md#verify-g3) (each
+   E2E test still exercises its full scenario, stub fakes became real fakes
+   backed by boundary tests, new behaviour has TDD tests, every touched
+   boundary has a boundary test, no production credentials). It also finds
+   its own evidence for every FR/NFR and writes `<RUN_DIR>/acceptance.json`
    with a verdict: `PASS`, `FAIL` (a fix list), or `INCONCLUSIVE` (something
-   cannot be checked here — ask the user how to verify it, never count it as
-   passed). Two fix attempts per failure, then stop and ask the user.
+   cannot be checked here: ask the user how to verify it, and never count it
+   as passed). Two fix attempts per failure, then stop and ask the user.
+
+Store the command outputs, the gate result, and the verifier's hand-check
+results and acceptance table with `store_artifact`
+(`artifact_type: "summary_notes"`).
+
+**Done means** every FR is covered by a passing E2E test, and every NFR has
+`tested` or `demonstrated` evidence. An NFR that rests only on `asserted`
+evidence (code reading or a manual claim) is recorded as `partial` and listed
+for the user. Fix anything unmet; if a requirement cannot be met or verified,
+report the blocker and do not ship or mark the work complete.
 
 Record each requirement from `acceptance.json` as soon as the verifier
-returns — one call per id, using the strength-to-status mapping in the
+returns: one call per id, using the strength-to-status mapping in the
 reference. The verifier's file is the evidence; never record from memory or
 from your own reading of the code:
 
@@ -245,7 +339,10 @@ Night Shift MCP -> record_requirement_status
 ```
 
 - `anchors` point at where the code satisfies it (new-file line ranges);
-  `evidence` is the verifier's evidence for that row.
+  `evidence` is the verifier's evidence for that row. For an FR, that is the
+  passing E2E test (`kind: test`, `ref: "<scenario id>: <test name>"`). For
+  an NFR, put the evidence level in `note`: `tested` = `test`,
+  `demonstrated` = `command`, `asserted` = `code` / `manual`.
 - Record `partial` / `unmet` / `not_verifiable` honestly before fixing or
   reporting the blocker — not instead of it.
 - `descoped` needs human approval and counts as a gap until given; use it only
@@ -256,16 +353,16 @@ Night Shift MCP -> record_requirement_status
   `missing`.
 
 Also list the FR/NFR strings in the review report's `requirements` field
-(step 6). Store the gate result and the acceptance table with the execution
-(`store_artifact`, `artifact_type: "summary_notes"`).
+(step 8).
 
 "All functional and non-functional requirements of <ticket ID> are met." is
-written only when `acceptance.json` says `PASS`, copied from its `statement`
-— never originated by the producer. Include it in the PR description and the
-final report. After any later change to the branch, re-run the gate and the
-audit; the sentence describes one SHA.
+written only when `acceptance.json` says `PASS` and every id is recorded
+`met`, copied from the verifier's `statement`; the producer never writes it
+on its own. Include it in the PR description and the final report. After
+any later change to the branch, re-run G3 and the audit; the sentence
+describes one SHA.
 
-### 6. Review — self and independent CLI reviews, all hunk-anchored
+### 8. Review — self and independent CLI reviews, all hunk-anchored
 
 This is where "what does this code do, what are the risk factors, explain
 the critical pieces" gets captured — in the execution's review record,
@@ -293,11 +390,11 @@ attach it to 1-3 non-obvious lines per file, not every line.
 [references/cli-reviews.md](references/cli-reviews.md): CodeRabbit plus a fresh
 Codex CLI review and a fresh Claude CLI review, unless Claude produced the
 code. Commit the candidate, capture `REVIEW_SHA`, and save each reviewer's full
-output and exit status under `$RUN_DIR/reviews/<REVIEW_SHA>/`.
+output and exit status under `<RUN_DIR>/reviews/<REVIEW_SHA>/`.
 
 **Adjudication is not yours.** Spawn `review-arbiter` with the execution id,
 the critic agent id `watched-run-critic-YYYYMMDD-NNN`, the repo at
-`REVIEW_SHA`, the base ref, `$RUN_DIR/spec.json`, the reviews directory, and
+`REVIEW_SHA`, the base ref, `<RUN_DIR>/spec.json`, the reviews directory, and
 the round number. It checks every reviewer finished, verifies each finding
 against the code, sets severity from consequence, and decides `must_fix` /
 `deferred` / `rejected` / `noted`. It stores each raw output
@@ -320,20 +417,23 @@ Empty `files: []` is valid only when every required review completed and
 nothing survived verification.
 
 **Rounds end.** Fix only what `fix-list.md` says. Do not apply `noted` or
-`deferred` items in this run — list them for the user, who can ask for them.
-If you disagree with a `must_fix`, write `rebuttal.md` in the next round's
-reviews directory instead of ignoring it. After the fixes: commit, re-run the
-gate and the audit (step 5), and run the full required reviews and the arbiter
-on the new SHA. From round 2, only blockers can be `must_fix`. At most three
-rounds; if round 3 still leaves a `must_fix`, stop and ask the user. Never ship
-a SHA that the required reviewers and the arbiter did not see.
+`deferred` items in this run: list them for the user, who can ask for them.
+A finding that asks to change an E2E test is a `TEST_DISPUTE` for the user,
+never a fix. If you disagree with a `must_fix`, write `rebuttal.md` in the
+next round's reviews directory instead of ignoring it. After the fixes:
+commit, re-run G3 and the audit (step 7), and run the full required reviews
+and the arbiter on the new SHA. From round 2, only blockers can be
+`must_fix`. At most three rounds; if round 3 still leaves a `must_fix`, stop
+and ask the user. Never ship a SHA that the required reviewers and the
+arbiter did not see.
 
-### 7. Ship
+### 9. Ship
 
-Ship only when all of these describe the same SHA: `gate.json` verdict
-`pass` with every flag resolved, `acceptance.json` verdict `PASS`, and
+Ship only when all of these describe the same SHA: G3 passed (`gate.json`
+verdict `pass` with every flag resolved, `just e2e` and `just boundary`
+green, empty E2E diff), `acceptance.json` verdict `PASS`, and
 `dispositions.json` with no open `must_fix`. If the commit below changes that
-SHA, go back to step 5 before pushing. After the push, check the remote branch
+SHA, go back to step 7 before pushing. After the push, check the remote branch
 tip equals that SHA.
 
 ```bash
@@ -348,7 +448,10 @@ gh pr create --title "<TECH-123> <title>" --body "$(cat <<'EOF'
 TECH-123
 
 ## Test plan
-<how you verified>
+- Red proof: <RED_PROOF_SHA> (E2E tests, one per scenario, failing on base)
+- just e2e: <result> · just boundary: <result> · just verify: <result>
+- Boundaries touched -> boundary tests: <list>
+- Resting on `asserted`: <list or "none">
 EOF
 )"
 ```
@@ -372,7 +475,7 @@ ships once every requirement is met, it should be empty. A `missing` id means
 a `record_requirement_status` call was skipped: record it now. Report any
 remaining gap to the user rather than leaving it for the dashboard to surface.
 
-### 8. Wait for CI + CodeRabbit, then address comments
+### 10. Wait for CI + CodeRabbit, then address comments
 
 ```bash
 gh pr checks <PR-number> --watch
@@ -386,11 +489,13 @@ and what you tried.
 **Comments.** Sort them by author:
 
 - **Review bots** (CodeRabbit on the PR): their findings are claims to check,
-  not orders. Save them under `$RUN_DIR/reviews/<pr-head-sha>/` and hand them
-  to `review-arbiter` as a round; fix only its `must_fix`. These rounds count
-  toward the three-round limit of step 6.
+  not orders. Save them under `<RUN_DIR>/reviews/<pr-head-sha>/` and hand
+  them to `review-arbiter` as a round; fix only its `must_fix`. These rounds
+  count toward the three-round limit of step 8.
 - **People** (the user or another collaborator): a request from the human
   side. Restate it as a concrete scoped edit and make the smallest fix.
+- A comment from anyone asking to change an E2E test is a `TEST_DISPUTE`:
+  take it to the user, don't edit the test.
 
 When a fix touches something non-obvious, leave an inline explain note on the
 execution record:
@@ -403,23 +508,25 @@ Night Shift MCP -> add_review_comment
   newRange:     [start, end]
   body:         "<why this change / what it protects against>"
 ```
-Commit naming the comment it resolves, then go back through step 5 (gate,
-audit, `record_requirement_status`) and step 6 (required reviews and the
+Commit naming the comment it resolves, then go back through step 7 (G3, the
+audit, `record_requirement_status`) and step 8 (required reviews and the
 arbiter on the new SHA) before pushing. Push (no force-push), re-run
 `gh pr checks --watch`; loop until green, a budget runs out, or nothing is
 addressable without a human decision. Stale/ambiguous comments: say so, don't
 guess.
 
-### 9. Report
+### 11. Report
 
-What was built, PR link, CI status, comments addressed, requirements tally
+What was built, PR link, CI status, `RED_PROOF_SHA`, the separate
+`just e2e` / `just boundary` / `just verify` results (baseline and final),
+anything resting on `asserted`, any `TEST_DISPUTE`, comments addressed, requirements tally
 (`<X>/<Y> FR, <A>/<B> NFR met`, source ticket or agent_derived, any
-`requirement_gaps`, any requirement resting on `asserted` evidence), gate
-result (flags and how each was resolved, observed tier, red proof), CLI
+`requirement_gaps`), gate result (flags and how each was resolved, observed
+tier, TDD red proof), the verifier's verdict and hand-check results, CLI
 reviewer statuses (and any Claude-producer exception), review rounds used and
 the arbiter's counts per disposition, `deferred` and `noted` findings for the
-user to decide on, pointer to the execution record (plan + review + critic
-findings), anything left open.
+user to decide on, pointer to the
+execution record (plan + review + critic findings), anything left open.
 
 ## Guardrails (always)
 
@@ -431,8 +538,12 @@ findings), anything left open.
 | Expose secrets/credentials in commits |
 | Run destructive DB migrations |
 | Expand a review comment into unrequested scope |
+| Call `claim_execution` / `get_queue` for this record (it must stay unqueued) |
+| Edit, skip or weaken an E2E test file after the red proof (raise `TEST_DISPUTE`) |
+| Show the plan to the E2E test author, or let it touch non-test files |
+| Use production keys or credentials in tests, tapes or fakes |
+| Add or change a Justfile recipe without asking (tier 2) |
 | Grade your own work: write the "requirements met" sentence yourself, or decide which reviewer findings to reject |
 | Weaken, skip, delete, or focus tests, or edit the verify command, to get the gate green |
 | Run the gate from a copy inside the target repo |
 | Start another fix or review round after the budget — ask the user |
-| Call `claim_execution` / `get_queue` for this record (it must stay unqueued) |
