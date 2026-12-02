@@ -86,7 +86,6 @@ produced the execution.
    c. BRANCH   - Create git worktree on a fresh branch (rework: reuse prior
                  branch/worktree instead)
    d. IMPLEMENT- TDD: write failing tests first, then code to pass them;
-                 start CodeRabbit CLI at the first coherent implementation diff
                  → update_progress(tdd) then update_progress(implement)
    e. VERIFY   - Run tests / lint; walk every FR/NFR against evidence; iterate
                  if failing → update_progress(verify)
@@ -94,7 +93,7 @@ produced the execution.
                  → add_note(test summary + requirements tally)
    f. REVIEW   - Clean Code + Sandi Metz review; implement all findings;
                  store_artifact(review) + store_review_report (self);
-                 CodeRabbit + Codex + Claude CLI reviews (skip Claude if producer)
+                 Codex + Claude CLI reviews (skip Claude if producer)
                  → store_critic_report with attributed findings
                  → update_progress(review)
    g. COMMIT   - Commit, PUSH the branch (no PR), record the pushed ref
@@ -282,9 +281,7 @@ Night Shift MCP → store_artifact
   content: "## Feedback response\n- Feedback: <quote> → Change: <what you'll do>\n..."
 ```
 
-5. **Start CodeRabbit CLI on the first coherent feedback diff** per
-   [references/cli-reviews.md](references/cli-reviews.md), then collect findings
-   while continuing the changes. **Verify + review + complete** (3e, 3f, 3g as
+5. **Verify + review + complete** (3e, 3f, 3g as
    normal). In 3f: `planCheck` gets one entry per feedback item (`step` = a
    short quote of the feedback, `status` = `match` if addressed or
    `diverged` if not); note in `selfReview` that this round addressed
@@ -382,10 +379,6 @@ All work for this task happens inside WORKTREE_PATH. Never commit to main.
 (Rework: skip this — 3a-rework already created or reused the worktree/branch.)
 
 ### 3d. Implement (TDD)
-
-Start CodeRabbit CLI at the first coherent implementation diff using
-[references/cli-reviews.md](references/cli-reviews.md). Collect and address
-findings while implementing; do not wait for full verification or a push.
 
 Signal TDD phase:
 
@@ -543,7 +536,7 @@ git commit -m "refactor: apply clean-code + Sandi Metz review findings"
 ```
 
 **Independent CLI reviews** — follow
-[references/cli-reviews.md](references/cli-reviews.md) for CodeRabbit plus a
+[references/cli-reviews.md](references/cli-reviews.md) for a
 fresh Codex CLI review and a fresh Claude CLI review (skip Claude only when
 Claude produced the code). These are additional to the self-review checks
 above. Review the full task diff on an unchanged committed candidate, resolve
@@ -685,8 +678,8 @@ ISSUES ENCOUNTERED
   [TECH-124]: tests failing (redis mock); committed as-is, see worktree
 
 CLI REVIEWS
-  [TECH-123]: CodeRabbit + Codex + Claude completed on <SHA>; findings resolved
-  [TECH-121]: CodeRabbit + Codex completed on <SHA>; Claude skipped (producer)
+  [TECH-123]: Codex + Claude completed on <SHA>; findings resolved
+  [TECH-121]: Codex completed on <SHA>; Claude skipped (producer)
 
 Next steps for reviewer:
   1. Open the execution in the Night Shift dashboard for the plan, self-review,

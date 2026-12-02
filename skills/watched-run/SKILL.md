@@ -4,7 +4,7 @@ description: >
   Default workflow for real implementation work in a watched (human-present)
   local session: ticket, baseline, red-proof E2E tests from a separate test
   author, scenario-based plan and critical plan review, TDD implementation,
-  E2E + boundary-test verification, early CodeRabbit CLI review, independent Codex/Claude CLI reviews, hunk-anchored Night Shift
+  E2E + boundary-test verification, independent Codex/Claude CLI reviews, hunk-anchored Night Shift
   MCP records, PR, and CI/review iteration. Trigger on build, implement, fix,
   add, or change-functionality requests and explicit watched-run invocations.
   Exclude standalone scripts and throwaway utilities not meant to ship as
@@ -23,8 +23,7 @@ scenarios define the work, organise the plan and verify the result. They are
 written and committed by a separate test author before implementation, one
 test per scenario. Implementation itself is TDD (red -> green -> refactor with
 unit/integration tests). Boundary tests validate every external boundary. That contract wins over anything below or in AGENTS.md that
-conflicts with it. Start CodeRabbit CLI review during implementation;
-require independent Codex and Claude CLI reviews before shipping (skip Claude
+conflicts with it. Require independent Codex and Claude CLI reviews before shipping (skip Claude
 when Claude is the producer), then follow CI + CodeRabbit on the PR.
 The Night Shift MCP is used only in its **record-only** mode
 (`create_execution`) to capture the plan and hunk-anchored explanations of
@@ -60,11 +59,11 @@ opt-in. Concretely:
 5. PLAN      - write implementation plan; store_artifact; critical subagent review (GO/NO-GO)
 6. IMPLEMENT - TDD per plan step (red -> green -> refactor) toward the red E2E scenarios;
                boundary test per touched boundary; never edit E2E files; fix loop stops
-               after 2 rounds without fewer failures; CodeRabbit on first diff
+               after 2 rounds without fewer failures
 7. VERIFY G3 - just e2e / just boundary / just verify on the final SHA, reported separately;
                hand checks; record_requirement_status per id as it is verified
 8. REVIEW    - self-review; store_review_report with hunk-annotated explanations;
-               CodeRabbit + Codex + Claude CLI reviews (Claude skipped if producer)
+               Codex + Claude CLI reviews (Claude skipped if producer)
                -> store_critic_report with attributed, risk-flagged annotations
 9. SHIP      - commit, push, open a PR; complete_execution (record only, not a queue exit)
                -> check requirement_gaps
@@ -203,9 +202,7 @@ Record each verdict with `add_note`.
 ### 6. Implement (TDD)
 
 Read [references/cli-reviews.md](references/cli-reviews.md) and check the
-required CLIs before implementing. Start CodeRabbit CLI as soon as the first
-coherent implementation diff exists; collect findings while continuing work.
-Do not defer it until verification, push, or PR creation.
+required CLIs before implementing.
 
 Work through the plan step by step on the branch from step 3. Use TDD:
 red -> green -> refactor with unit/integration tests for each step. The
@@ -306,7 +303,7 @@ Night Shift MCP -> store_review_report
 attach it to 1-3 non-obvious lines per file, not every line.
 
 **Independent CLI reviews:** follow
-[references/cli-reviews.md](references/cli-reviews.md): CodeRabbit plus a fresh
+[references/cli-reviews.md](references/cli-reviews.md): a fresh
 Codex CLI review and a fresh Claude CLI review, unless Claude produced the
 code. Commit the candidate before reviewing, resolve findings, and obtain
 reviews of the final candidate before shipping. Store full outputs as review
