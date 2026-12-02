@@ -1,17 +1,15 @@
-# Early and final CLI reviews
+# Independent CLI reviews
 
 Use this procedure during implementation and before shipping. Self-review,
 Clean Code/Sandi Metz checks, and plan review do not replace these reviews.
 
 ## Required reviewers
 
-- **CodeRabbit CLI:** start at the first coherent implementation diff, before
-  finishing the task or waiting for tests, a push, or a PR.
 - **Codex CLI:** always run a separate, fresh review process, including when
   Codex is the producer. The producer's own reasoning is not this review.
 - **Claude CLI:** run a separate, fresh review process unless Claude produced
-  the implementation. Record that exception explicitly; CodeRabbit and Codex
-  remain required. Otherwise all three CLI reviews are required.
+  the implementation. Record that exception explicitly; Codex
+  remains required. Otherwise both CLI reviews are required.
 
 At task setup, identify the producer and check the required CLIs and their
 authentication. Use installed `--help` output to confirm supported options;
@@ -20,29 +18,11 @@ If a required reviewer is unavailable, record the exact failure. In a watched
 run, report the blocker; unattended, call `block_execution` and continue with
 the next task. Do not claim the review gate passed or complete the execution.
 
-## Start CodeRabbit early
+## Final independent reviews
 
 Resolve `REVIEW_BASE` to the actual PR target ref (watched-run), or
 `origin/$BASE_BRANCH` for this task (night-shift). Keep that base consistent
-across reviewers. Run inside the task's repository/worktree:
-
-```bash
-coderabbit review --agent --base "$REVIEW_BASE" --include-untracked
-```
-
-This covers committed and local changes, including new files. See the
-[CodeRabbit CLI reference](https://docs.coderabbit.ai/cli/reference) for
-current options. Prefer `--agent` on current versions; adapt to the installed
-CLI rather than assuming older `--prompt-only` / `--type` flags still exist.
-
-Launch through a managed background process as soon as the diff is useful.
-Retain its process handle, full output, exit status, and the reviewed revision
-or diff snapshot outside the repo. Continue independent implementation or
-verification while it runs; collect findings promptly and apply valid fixes.
-An early result covers only its captured snapshot, not subsequent edits.
-Apply this to feedback/rework rounds too.
-
-## Final independent reviews
+across reviewers. Run inside the task's repository/worktree.
 
 After implementation and self-review fixes, commit the candidate locally and
 keep it unchanged while all required reviewers inspect it. Capture
@@ -50,7 +30,6 @@ keep it unchanged while all required reviewers inspect it. Capture
 same base, not just the latest cleanup commit:
 
 ```bash
-coderabbit review --agent --fresh --base "$REVIEW_BASE" --include-untracked
 codex review --base "$REVIEW_BASE"
 ```
 
