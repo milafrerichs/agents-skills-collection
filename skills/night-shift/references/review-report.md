@@ -228,6 +228,16 @@ is no PR yet, so there's nowhere for a relative link to resolve to.
 <p>4/4 FR, 2/2 NFR met (recorded via record_requirement_status).</p>
 <!-- If any id is not met, list it with its recorded status and note. -->
 
+<h2>Validation Evidence</h2>
+<!-- Ready-to-paste PR section, per references/validation-evidence.md. API change:
+     each request and its response, labelled with the FR/NFR id it shows.
+     UI change: screenshots and video by uploaded URL (no local paths).
+     Neither: "Not applicable — <reason>". -->
+<details open><summary>API: 4 exchanges (FR-001, FR-002, NFR-001)</summary>
+<pre>POST /v1/searches HTTP/1.1 … → HTTP/1.1 201 Created …</pre>
+</details>
+<img src="https://…/fr-002-empty-state.png" alt="FR-002 empty state">
+
 <h2>Test Results</h2>
 <p>PASS — 24 tests, 0 failed — npm test</p>
 <pre>…last 10 lines of output…</pre>

@@ -101,11 +101,12 @@ agent having guessed.
 3. PLAN      - 8-part plan → store_artifact(plan) → Fable plan review → GO/NO-GO
 4. BRANCH    - work-shift/<slug> off origin/<base>
 5. IMPLEMENT - TDD red → green → refactor
-6. VERIFY    - tests + lint + record_requirement_status per FR/NFR id
+6. VERIFY    - tests + lint + validation evidence (API requests and responses,
+               UI screenshots and video) + record_requirement_status per FR/NFR id
 7. REVIEW    - Clean Code + Sandi Metz → store_artifact(review) + store_review_report
-8. SHIP      - commit, push branch, critic pass → complete_execution(summary_html)
-               → check requirement_gaps
-9. HANDOFF   - print the report
+8. SHIP      - commit, push branch, critic pass → complete_execution(summary_html
+               incl. validation evidence) → check requirement_gaps
+9. HANDOFF   - print the report, with the validation evidence
 ```
 
 Every phase transition gets an `update_progress` call. That is what makes the
@@ -417,6 +418,29 @@ auditability are routinely uncovered by unit tests. For each requirement, point
 at the concrete evidence: the test that exercises it or the code that guarantees
 it.
 
+**Validation evidence.** Follow `references/validation-evidence.md`. If the
+diff changes a backend API, run the service in the cloud sandbox with every
+external service replaced by a local mock that records what it receives (never
+the real service or its test sandbox). Record the real requests you send, the
+responses you get back, and the outbound requests the mocks recorded. If it
+changes frontend or browser behaviour, take screenshots, and a video for
+interactive flows. Redact secrets. A response or screen that does not match
+the ticket is a failed check. Store the evidence:
+
+```
+Night Shift MCP → store_artifact
+  execution_id:  <execution_id>
+  agent_id:      "work-shift-YYYYMMDD-NNN"
+  artifact_type: "summary_notes"
+  content:       "<## Validation evidence markdown, ready to paste into a PR>"
+```
+
+This skill does not open the PR, so the evidence must reach whoever does: it
+goes into `summary_html` (Step 8) and the handoff (Step 9) as a ready-to-paste
+`## Validation evidence` section. If the sandbox cannot run the service or a
+browser, escalate (see `references/cloud-sandbox.md`) rather than skipping
+the evidence quietly.
+
 **Record each requirement on the server as you verify it** — one call per id,
 straight after checking it, never batched at the end. If the sandbox dies
 mid-verify, what was already recorded survives:
@@ -572,7 +596,8 @@ remaining gap goes into the handoff's **Open items** and the `summary_html`
 known issues. The HTML
 is a narrative overview only: header, summary, plan review verdict, per-file
 change table, `git diff --stat`, collapsed `<details>` blocks embedding the plan
-and reviews, test results, known issues. It must be fully self-contained — no
+and reviews, validation evidence (the API exchanges and/or uploaded screenshots
+and video from Step 6), test results, known issues. It must be fully self-contained — no
 relative links, because there are no files on disk to link to. The structured
 diff is already rendered from `store_review_report`; do not duplicate it here.
 
@@ -592,18 +617,28 @@ Reqs:    4/4 FR, 2/2 NFR met  (source: ticket | agent_derived)
 Gaps:    none | <requirement_gaps from complete_execution>
 Self-confidence: 88   Critic: approve_with_nits (82)
 
-Recorded to Night Shift: plan, review, review report, critic report, HTML summary
+Recorded to Night Shift: plan, review, review report, critic report,
+                          validation evidence, HTML summary
 Linear: moved to In Review
+
+## Validation evidence
+<API requests and responses and/or screenshot and video links, per
+ references/validation-evidence.md; or "not applicable — <reason>">
 
 Open items:
   - <anything unmet, unpushed, or worth a second look>
   - <every escalation the user resolved mid-run: an overridden plan review
      NO-GO, assumptions accepted in place of a spec, a dirty tree carried in,
-     tests skipped for an unreachable service>
+     tests skipped for an unreachable service, evidence that could not be
+     captured>
 
 Next: review in the NightShift dashboard, then open the PR from
-      work-shift/add-user-search-endpoint when satisfied.
+      work-shift/add-user-search-endpoint when satisfied, with the
+      Validation evidence section above in its description.
 ```
+
+Print the validation evidence in full. It shows the requester that the change
+works, and it is the section the PR description needs.
 
 The escalation lines matter more than the green ones. A reviewer who knows the
 plan review was overridden reads the diff differently than one who assumes it
@@ -650,4 +685,6 @@ safe.
 - `references/review-report.md` — exact payloads for `store_review_report`,
   `store_critic_report`, and the `summary_html` template
 - `references/rework-mode.md` — what to do when `get_issue_spec` returns `is_rework`
+- `references/validation-evidence.md` — recording API requests and responses,
+  screenshots and video, and where that evidence goes
 - `assets/work.md` — drop-in `/work` slash command
