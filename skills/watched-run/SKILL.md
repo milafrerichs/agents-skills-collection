@@ -61,15 +61,17 @@ opt-in. Concretely:
                boundary test per touched boundary; never edit E2E files; fix loop stops
                after 2 rounds without fewer failures
 7. VERIFY G3 - just e2e / just boundary / just verify on the final SHA, reported separately;
-               hand checks; record_requirement_status per id as it is verified
+               hand checks; validation evidence (API requests and responses, UI
+               screenshots and video); record_requirement_status per id as it is verified
 8. REVIEW    - self-review; store_review_report with hunk-annotated explanations;
                Codex + Claude CLI reviews (Claude skipped if producer)
                -> store_critic_report with attributed, risk-flagged annotations
-9. SHIP      - commit, push, open a PR; complete_execution (record only, not a queue exit)
-               -> check requirement_gaps
+9. SHIP      - commit, push, open a PR with the validation evidence;
+               complete_execution (record only, not a queue exit) -> check requirement_gaps
 10. CI/REVIEW - wait for CI + CodeRabbit; address every comment (add_review_comment
                type:"explain" for anything non-obvious you touch); repeat until green
-11. REPORT   - summarize what changed, link the PR + execution record, note open items
+11. REPORT   - summarize what changed, show the validation evidence, link the PR +
+               execution record, note open items
 ```
 
 ### 1. Get the ticket
@@ -234,6 +236,18 @@ build, unit). All three must pass. Then do the hand checks in
 Store the three outputs and the hand-check results with `store_artifact`
 (`artifact_type: "summary_notes"`).
 
+**Validation evidence.** Follow
+[references/validation-evidence.md](references/validation-evidence.md). If the
+diff changes a backend API, run the service with every external service
+replaced by a local mock that records what it receives (never the real service
+or its test sandbox). Record the real requests you send, the responses you get
+back, and the outbound requests the mocks recorded. If it changes frontend or
+browser behaviour, take screenshots, and a video for interactive flows. Redact
+secrets. Store the evidence with `store_artifact` (`artifact_type:
+"summary_notes"`). It goes into the PR description (step 9) and the final
+report (step 11). A response or screen that does not match the ticket is a
+failed check, not a note to move past.
+
 Verify every functional requirement (FR) and non-functional requirement (NFR)
 from the ticket against concrete evidence. **Done means** every FR is covered
 by a passing E2E test, and every NFR has `tested` or `demonstrated` evidence.
@@ -348,9 +362,17 @@ TECH-123
 - just e2e: <result> · just boundary: <result> · just verify: <result>
 - Boundaries touched -> boundary tests: <list>
 - Resting on `asserted`: <list or "none">
+
+## Validation evidence
+<API request/response exchanges and/or screenshots and video, per
+references/validation-evidence.md; or "not applicable — <reason>">
 EOF
 )"
 ```
+The `## Validation evidence` section is required: it is how the requester
+sees that the change works, so never leave it as a placeholder. If you
+capture new evidence after a fix, update the PR body with
+`gh pr edit <PR-number> --body-file <file>`.
 Never force-push once the PR is open and someone (or CodeRabbit) may be reading it.
 
 ```
@@ -362,7 +384,8 @@ Night Shift MCP -> complete_execution
   pushed_ref:    "<branch>"
   pushed_sha:    "$(git rev-parse HEAD)"   # re-read AFTER push
   worktree_path: "$(pwd)"
-  summary_html:  <short self-contained HTML: what changed, link to PR>
+  summary_html:  <short self-contained HTML: what changed, validation
+                  evidence, link to PR>
 ```
 
 The response includes `requirement_gaps` — snapshot ids that are `missing`,
@@ -392,7 +415,9 @@ Night Shift MCP -> add_review_comment
 ```
 Commit naming the comment it resolves, re-run `record_requirement_status`
 for any requirement whose status or evidence the fix changed, re-run G3 (the
-three commands and the E2E-diff check), repeat the final CLI reviews on the new candidate before pushing, push (no force-push), re-run
+three commands and the E2E-diff check), capture the validation evidence
+again if the fix changed the API or UI behaviour it shows (and update the PR
+description), repeat the final CLI reviews on the new candidate before pushing, push (no force-push), re-run
 `gh pr checks --watch`; loop until green or nothing addressable without a
 human decision. Stale/ambiguous comments: say so, don't guess. A comment
 asking to change an E2E test is a `TEST_DISPUTE`: take it to the user, don't
@@ -400,7 +425,8 @@ edit the test.
 
 ### 11. Report
 
-What was built, PR link, CI status, `RED_PROOF_SHA`, the separate
+What was built, PR link, CI status, the validation evidence (API exchanges
+and/or screenshots and video, shown inline as in the PR), `RED_PROOF_SHA`, the separate
 `just e2e` / `just boundary` / `just verify` results (baseline and final),
 anything resting on `asserted`, any `TEST_DISPUTE`, comments addressed, requirements tally
 (`<X>/<Y> FR, <A>/<B> NFR met`, source ticket or agent_derived, any
@@ -422,4 +448,5 @@ execution record (plan + review + critic findings), anything left open.
 | Edit, skip or weaken an E2E test file after the red proof (raise `TEST_DISPUTE`) |
 | Show the plan to the E2E test author, or let it touch non-test files |
 | Use production keys or credentials in tests, tapes or fakes |
+| Ship an API or UI change without validation evidence in the PR and the report, or with secrets or real customer data in it |
 | Add or change a Justfile recipe without asking (tier 2) |
