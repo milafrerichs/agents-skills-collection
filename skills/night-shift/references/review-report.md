@@ -1,7 +1,7 @@
 # Recording payloads
 
 Exact shapes for the calls that populate the dashboard. Read this before
-Step 3f / 3g. These are the same payload shapes `watched-run` and `work-shift`
+Step 3g / 3h. These are the same payload shapes `watched-run` and `work-shift`
 send — a reviewer should see one consistent format regardless of which skill
 produced the execution.
 
@@ -53,13 +53,13 @@ the human.
 Plain strings, one per FR/NFR, keeping the id prefix: `"FR-001: The system
 MUST …"`, `"NFR-001: …"`. Source them from the `functional_requirements` /
 `non_functional_requirements` arrays returned by `get_issue_spec` (3a) — the
-same list covered in the plan's requirements-coverage section (3b) and walked
-in verify (3e). Only fall back to the description's acceptance criteria when
+same list covered in the plan's requirements-coverage section (3d) and walked
+in verify (3f). Only fall back to the description's acceptance criteria when
 the spec has no FR/NFR sections.
 
 This field is the human-readable checklist. The per-requirement status,
 evidence, and anchors live in the `record_requirement_status` calls made
-during verify (3e) — that is the record `complete_execution` computes
+during verify (3f) — that is the record `complete_execution` computes
 `requirement_gaps` from. Keep the two consistent: every id listed here should
 have a recorded status.
 
@@ -229,8 +229,12 @@ is no PR yet, so there's nowhere for a relative link to resolve to.
 <!-- If any id is not met, list it with its recorded status and note. -->
 
 <h2>Test Results</h2>
-<p>PASS — 24 tests, 0 failed — npm test</p>
-<pre>…last 10 lines of output…</pre>
+<p>Red proof <code>abc1234</code>: 3 scenario tests (SC-01…SC-03), each failing
+   on an assertion at base.</p>
+<p>G3 on <code>def5678</code>: just e2e 3/3 · just boundary 2/2 ·
+   just verify PASS (24 unit/integration). E2E files unchanged since red proof.
+   Resting on <code>asserted</code>: none.</p>
+<pre>…last 10 lines of each gate's output…</pre>
 
 <h2>Known Issues</h2>
 <p>None.</p>
