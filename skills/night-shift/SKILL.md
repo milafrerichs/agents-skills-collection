@@ -41,7 +41,7 @@ reading a local todo.md for the queue — always use get_queue first.
 | get_spec_skill | To load the ticket-to-spec methodology before calling spec_ticket |
 | update_progress | At every phase transition |
 | add_note | To log observations, plan review results, test summaries |
-| store_artifact | Plan and combined Clean Code + Sandi Metz review markdown |
+| store_artifact | Plan, combined Clean Code + Sandi Metz review markdown, and validation evidence (3e) |
 | store_review_report | Self-review: hunk-annotated hand-off for the dashboard |
 | store_critic_report | Independent critic pass: risk-flagged annotations |
 | block_execution | Task cannot proceed due to external dependency, or the push failed |
@@ -89,6 +89,8 @@ produced the execution.
                  → update_progress(tdd) then update_progress(implement)
    e. VERIFY   - Run tests / lint; walk every FR/NFR against evidence; iterate
                  if failing → update_progress(verify)
+                 → validation evidence: API requests + responses, UI
+                   screenshots/video → store_artifact(summary_notes)
                  → record_requirement_status per FR/NFR id as it is verified
                  → add_note(test summary + requirements tally)
    f. REVIEW   - Clean Code + Sandi Metz review; implement all findings;
@@ -99,8 +101,10 @@ produced the execution.
    g. COMMIT   - Commit, PUSH the branch (no PR), record the pushed ref
                  → update_progress(commit) → complete_execution(branch,
                    commit_sha, worktree_path, remote, pushed_ref, pushed_sha,
-                   summary_html) → check the returned requirement_gaps is empty
-3. REPORT      - Print morning summary: branches pushed, tasks skipped/blocked
+                   summary_html incl. validation evidence) → check the
+                   returned requirement_gaps is empty
+3. REPORT      - Print morning summary: branches pushed, validation evidence,
+                 tasks skipped/blocked
 ```
 
 Read [`references/worktree-ops.md`](references/worktree-ops.md) for git
@@ -434,6 +438,28 @@ Green tests are necessary, not sufficient: walk the FR/NFR list from 3a
 explicitly and point at concrete evidence (the test that exercises it, or the
 code that guarantees it) for each one.
 
+**Validation evidence.** Follow
+[`references/validation-evidence.md`](references/validation-evidence.md). If
+the diff changes a backend API, run the service with every external service
+replaced by a local mock that records what it receives (never the real service
+or its test sandbox). Record the real requests you send, the responses you get
+back, and the outbound requests the mocks recorded. If it changes frontend or
+browser behaviour, take screenshots, and a video for interactive flows. Redact
+secrets. A response or screen that does not match the ticket is a failed
+check. Store the evidence:
+
+```
+Night Shift MCP → store_artifact
+  execution_id:  <execution_id>
+  agent_id:      "night-shift-<timestamp>"
+  artifact_type: "summary_notes"
+  content:       "<## Validation evidence markdown, ready to paste into a PR>"
+```
+
+No PR is opened tonight, so the evidence must reach the human who opens one:
+it goes into `summary_html` (3g) and the morning report (Step 4) as a
+ready-to-paste `## Validation evidence` section.
+
 For every associated ticket, all functional and non-functional requirements
 must be verified as met, including during feedback iterations.
 
@@ -609,8 +635,10 @@ finds nothing to check out.
 Generate a self-contained HTML summary (no external deps, inline CSS,
 `prefers-color-scheme`, no relative links — there's no PR yet to link to)
 covering: header with task title/date/Linear link, plan review verdict,
-per-file change table, test results, requirements coverage, CLI reviewer
-statuses (including any Claude-producer exception), known issues.
+per-file change table, test results, requirements coverage, validation
+evidence (the API exchanges and/or uploaded screenshots and video from 3e, as
+a ready-to-paste PR section), CLI reviewer statuses (including any
+Claude-producer exception), known issues.
 Template and exact expectations are in
 [`references/review-report.md`](references/review-report.md). Pass it
 directly to `complete_execution` — do not commit it into the worktree; a
@@ -657,6 +685,7 @@ TASKS COMPLETE (N)
     branch:  night-shift/add-user-search-endpoint  (pushed → origin)
     path:    /tmp/worktrees/add-user-search-endpoint
     Linear:  complete_execution called - issue updated
+    evidence: 4 API exchanges (FR-001, FR-002, NFR-001), shown below
 
 REWORKED — from feedback (R)
   [TECH-121] fix-date-formatting
@@ -681,13 +710,23 @@ CLI REVIEWS
   [TECH-123]: Codex + Claude completed on <SHA>; findings resolved
   [TECH-121]: Codex completed on <SHA>; Claude skipped (producer)
 
+VALIDATION EVIDENCE
+  [TECH-123]: <## Validation evidence section: API requests and responses>
+  [TECH-121]: <screenshots/video links> | not applicable — <reason>
+
 Next steps for reviewer:
   1. Open the execution in the Night Shift dashboard for the plan, self-review,
      and critic findings (same views as watched-run / work-shift executions)
   2. git fetch && git checkout <branch> to inspect the code (already pushed)
-  3. Open a PR from the pushed branch when satisfied
+  3. Open a PR from the pushed branch when satisfied, and paste the task's
+     Validation evidence section into its description
   4. Linear issues already updated via MCP (status, notes, skip/block reasons)
 ```
+
+Print each completed task's validation evidence in full under VALIDATION
+EVIDENCE, in the format from
+[`references/validation-evidence.md`](references/validation-evidence.md).
+It is how the reviewer sees that the change works before reading any code.
 
 ---
 
