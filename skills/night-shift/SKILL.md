@@ -41,7 +41,7 @@ reading a local todo.md for the queue — always use get_queue first.
 | get_spec_skill | To load the ticket-to-spec methodology before calling spec_ticket |
 | update_progress | At every phase transition |
 | add_note | To log observations, plan review results, test summaries |
-| store_artifact | Plan, combined Clean Code + Sandi Metz review markdown, and validation evidence (3e) |
+| store_artifact | Plan, red-proof / G3 outputs, combined Clean Code + Sandi Metz review markdown, and validation evidence (3e) |
 | store_review_report | Self-review: hunk-annotated hand-off for the dashboard |
 | store_critic_report | Independent critic pass: risk-flagged annotations |
 | block_execution | Task cannot proceed due to external dependency, or the push failed |
@@ -80,15 +80,22 @@ produced the execution.
                    NOT re-plan or reimplement
                  → if no spec / empty acceptance criteria: skip_execution
                    (autonomous mode never specs unattended)
-   b. PLAN     - Read docs + spec, write detailed plan (incl. requirements
-                 coverage), store_artifact(plan), Opus review
-                 → update_progress(planning) + add_note(plan review result)
-   c. BRANCH   - Create git worktree on a fresh branch (rework: reuse prior
-                 branch/worktree instead)
-   d. IMPLEMENT- TDD: write failing tests first, then code to pass them;
+   b. BRANCH   - Create git worktree on a fresh branch (rework: reuse prior
+                 branch/worktree instead); BASELINE: just e2e / just boundary /
+                 just verify all pass on the base, else block_execution
+   b2. E2E RED - scenarios (ticket's, or agent-derived and flagged); fresh
+                 test author (spec + base only, never the plan) commits one
+                 E2E test per scenario; each fails on an assertion → RED_PROOF_SHA
+   c. PLAN     - Scenario-organised plan (incl. requirements coverage),
+                 store_artifact(plan), critical plan review against the repo
+                 (references/plan-review.md) → update_progress(planning) +
+                 add_note(plan review result)
+   d. IMPLEMENT- TDD per plan step toward the red E2E scenarios; boundary test
+                 per touched boundary; never edit E2E files (dispute → block)
                  → update_progress(tdd) then update_progress(implement)
-   e. VERIFY   - Run tests / lint; walk every FR/NFR against evidence; iterate
-                 if failing → update_progress(verify)
+   e. VERIFY   - G3: just e2e / just boundary / just verify on the final SHA,
+                 reported separately + hand checks; walk every FR/NFR against
+                 evidence levels; iterate if failing → update_progress(verify)
                  → validation evidence: API requests + responses, UI
                    screenshots/video → store_artifact(summary_notes)
                  → record_requirement_status per FR/NFR id as it is verified
@@ -109,6 +116,31 @@ produced the execution.
 
 Read [`references/worktree-ops.md`](references/worktree-ops.md) for git
 worktree command patterns.
+
+### Testing contract and unattended overrides
+
+Testing follows [`references/e2e-contract.md`](references/e2e-contract.md) —
+the same contract `watched-run` uses: E2E acceptance scenarios define the
+work, organise the plan and verify the result; a separate test author writes
+them as a red proof before implementation; implementation is TDD; boundary
+tests validate every external boundary. The plan review follows
+[`references/plan-review.md`](references/plan-review.md). Both references are
+shared verbatim with `watched-run` and are written for a human-present run.
+Nobody is here tonight, so wherever they say to ask, tell or show the user,
+apply this table instead:
+
+| Reference says | Night shift does |
+|---|---|
+| Ticket has no scenarios → write them, wait for the user's confirmation | Write them from the FR/NFR snapshot (or the acceptance criteria), `store_artifact(summary_notes)` them, `add_note("scenarios agent-derived, unconfirmed")`, and proceed. Say so in the review report's `outro`, `summary_html` and the morning report |
+| An FR can't be expressed as a scenario → tell the user | `skip_execution(reason "needs spec: <FR id> not expressible as a scenario")` |
+| Baseline command fails → stop and report | `block_execution(reason "base is red: <command> — <failure>")`. Reuse that result for other tasks on the same repo + base SHA |
+| `e2e` / `boundary` recipe missing → ask before adding (tier 2) | Never add it. Run the repo's own test/lint commands (see "Detecting Project Conventions") as `verify`, skip the red-proof and boundary stages, and flag the task "E2E contract not applied: no `just e2e`/`boundary` recipe" in `add_note`, `outro`, `summary_html` and the morning report. Evidence levels still apply |
+| A scenario test passes on the base → stop and tell the user | `skip_execution(reason "scenario <id> already passes on base — satisfied or weak test")` |
+| `TEST_DISPUTE` → stop, user agrees, author revises once | Store the dispute (all fields from the contract) with `store_artifact(summary_notes)`, `block_execution(reason "TEST_DISPUTE: <scenario id>")`. No unattended revision |
+| Fix loop stalls (two rounds without a drop) → show the user | Commit what works, `add_note` the failing tests, `block_execution` (see 3e) |
+| Plan review NO-GO twice → show the user | `block_execution` with the unresolved blockers (see 3c) |
+| Unsure whether a sandbox/test account exists (Known boundaries) → ask | Assume it doesn't: use the docs-based hand-written fake and list the gap |
+| Reviewer model: "whichever model the user has asked for" | Opus unless the night-shift invocation named one |
 
 ---
 
@@ -193,7 +225,7 @@ Returns the full Linear issue (title, description, parent issue, labels,
 linked sub-issues) plus parsed `functional_requirements` /
 `non_functional_requirements` (each `{id, text}`). **That FR/NFR list is the
 authoritative contract for this task** — it drives the plan's requirements
-coverage section (3b), the verify checklist (3e), and the `requirements` field
+coverage section (3c), the verify checklist (3e), and the `requirements` field
 of the review report (3f). Only fall back to the description's acceptance
 criteria when the spec has no FR/NFR sections.
 
@@ -290,21 +322,79 @@ Night Shift MCP → store_artifact
    short quote of the feedback, `status` = `match` if addressed or
    `diverged` if not); note in `selfReview` that this round addressed
    feedback rather than the original plan; annotate `diff` lines that
-   directly resolve a feedback item. In 3e, record **every** snapshot id
+   directly resolve a feedback item. In 3e, run G3 against the prior run's
+   `RED_PROOF_SHA` (from its notes) — feedback never licenses silently
+   editing an E2E test. If a feedback item explicitly asks to change an E2E
+   test, the reviewer's request is the human agreement a `TEST_DISPUTE`
+   needs: have a fresh test author make only that change in its own commit
+   and record it as the new `RED_PROOF_SHA`. In 3e, also record **every** snapshot id
    again with `record_requirement_status` — statuses are read per round,
    so ids left unrecorded in this round show up as `missing`. In 3g, push
    the same branch/worktree you worked in — **a rework that is never pushed cannot be reviewed or picked
    up for feedback from another machine.** Report the item under "REWORKED"
    in the morning report.
 
-### 3b. Plan
+### 3b. Create worktree + baseline
 
-Signal planning started:
+Signal planning started (baseline and red proof run under the `planning`
+substatus — no code is written until the plan is reviewed):
 
 ```
 Night Shift MCP → update_progress
   substatus: "planning"
-  notes: "Loading spec and codebase context"
+  notes: "Worktree, baseline and E2E red proof"
+```
+
+```bash
+SLUG=$(echo "<issue title>" | tr '[:upper:]' '[:lower:]' \
+       | sed 's/[^a-z0-9]/-/g' | sed 's/--*/-/g' | cut -c1-50)
+BRANCH="night-shift/${SLUG}"
+WORKTREE_PATH="/tmp/worktrees/${SLUG}"
+
+git fetch origin
+git worktree add "$WORKTREE_PATH" -b "$BRANCH" "origin/$BASE_BRANCH"
+cd "$WORKTREE_PATH"
+BASE_SHA=$(git rev-parse HEAD)
+```
+
+All work for this task happens inside WORKTREE_PATH. Never commit to main.
+(Rework: skip this — 3a-rework already created or reused the worktree/branch.)
+
+**Baseline.** On the base, run `just e2e`, `just boundary` and `just verify`
+and record each result separately (`add_note`). All three must pass — otherwise
+new failures can't be told from old ones: `block_execution` (see "Testing
+contract and unattended overrides"). Missing `e2e`/`boundary` recipe: never add
+one (tier 2); take the fallback in that table. See
+[references/e2e-contract.md](references/e2e-contract.md#baseline-before-work-starts).
+
+### 3b2. E2E red proof (separate test author)
+
+Follow [references/e2e-contract.md](references/e2e-contract.md) with the
+unattended overrides:
+
+1. Take the acceptance scenarios (Given/When/Then, ids, FRs covered) from the
+   ticket, or derive and flag them. Every FR needs at least one scenario.
+2. Spawn a **fresh** test-author subagent (never a fork) that sees only the
+   spec, the scenarios and the repo at `BASE_SHA` — never a plan (none exists
+   yet, keep it that way) — plus the contract's test-writing rules and the
+   repo's stack guide (e.g. [references/encore-e2e.md](references/encore-e2e.md)
+   for an Encore repo). It writes one E2E test per scenario, named by scenario
+   id, and commits them by themselves (stub fakes allowed as the contract
+   describes).
+3. Run `just e2e`. Every scenario test must fail on an assertion, not on
+   setup (setup failures go back to the author). Record `RED_PROOF_SHA`, the
+   E2E test file list, any stub fakes and each failure line (`add_note` +
+   `store_artifact(summary_notes)`).
+
+From here on the implementer never edits, skips or weakens an E2E test file.
+If one looks wrong it is a `TEST_DISPUTE` → block (see the overrides table).
+
+### 3c. Plan
+
+```
+Night Shift MCP → update_progress
+  substatus: "planning"
+  notes: "Red proof at <RED_PROOF_SHA>; writing plan"
 ```
 
 Cross-reference the issue spec against the codebase:
@@ -315,19 +405,23 @@ Cross-reference the issue spec against the codebase:
 
 #### Write the plan
 
-Produce a detailed implementation plan covering:
+Organise the plan around the acceptance scenarios: each step names the
+scenario(s) it moves toward green. Cover:
 1. Goal — one-sentence restatement of what "done" looks like
 2. Affected files — every file expected to change or be created
 3. Data / type changes — schema, interface, or model changes required
-4. Test strategy — what test cases will prove correctness (TDD: written first)
+4. Test strategy — which red-proof E2E scenario each step moves forward; the
+   TDD unit/integration tests each step starts with; the boundaries the change
+   touches and the boundary test, fake or tape for each
 5. Implementation steps — numbered, fine-grained, in execution order
 6. Edge cases & risks — anything that could go wrong; how to handle it
 7. Out of scope — explicit list of what will NOT be touched
-8. Requirements coverage — every FR and NFR id mapped to the step(s) and
-   test(s) or other verification evidence that satisfy it. All functional and
-   non-functional ticket requirements must be met before completion; do not
-   mark any out of scope without an explicit scope change from the user.
-   Record any requirement that cannot be met or verified as a blocker.
+8. Requirements coverage — every FR → scenario id → E2E test; every NFR →
+   implementation step and planned `tested` / `demonstrated` evidence. All
+   functional and non-functional ticket requirements must be met before
+   completion; do not mark any out of scope without an explicit scope change
+   from the user. Record any requirement that cannot be met or verified as a
+   blocker.
 
 Keep the numbered step labels from item 5 stable — they become the
 `planCheck` rows in 3f.
@@ -343,44 +437,28 @@ Night Shift MCP → store_artifact
   content:        <full plan markdown>
 ```
 
-#### Opus plan review (subagent)
+#### Critical plan review (subagent)
 
-Spawn a subagent (default model: Opus; use whichever the user has indicated
-otherwise) with system prompt:
-"You are a senior engineer doing a pre-implementation plan review. Be critical.
-Flag vague steps, missing edge cases, incorrect file assumptions, and anything
-that will likely cause problems during TDD."
+Run the review in [references/plan-review.md](references/plan-review.md):
+a **fresh** read-only reviewer (never a fork; Opus by default) gets the plan,
+the FR/NFR snapshot, the scenarios, the red-proof E2E tests and the repo at
+`RED_PROOF_SHA` — but not your own view of the plan — checks every claim
+against the repo, and replies with blockers, warnings, unverified claims and
+a coverage table.
 
-User message: full plan content + "Review this plan. For each section note any
-gaps, risks, or improvements. End with GO / NO-GO and required changes if NO-GO."
+- GO → fold accepted warnings into the plan (re-store if changed), go to 3d
+- NO-GO → revise once, re-`store_artifact`, re-review with a **new** reviewer
+  that checks the earlier blockers
+- Still NO-GO → `block_execution` with the unresolved blockers; next task
 
-Parse response:
-- GO → proceed to 3c
-- NO-GO → apply required changes to the plan, re-store_artifact, re-run review once more
-- Still NO-GO after one revision → call block_execution with reason; skip task
-
-Log review result via MCP:
+Log each round (use the `add_note` format in plan-review.md with
+`agent_id: "night-shift-<timestamp>"`):
 
 ```
 Night Shift MCP → add_note
-  note: "Opus plan review: <GO|NO-GO>. <summary of key findings>"
+  note: "Plan review <round 1|2>: <GO|NO-GO>. Blockers: <ids or none>.
+         Warnings accepted: <ids>. Unverified: <list>."
 ```
-
-### 3c. Create worktree
-
-```bash
-SLUG=$(echo "<issue title>" | tr '[:upper:]' '[:lower:]' \
-       | sed 's/[^a-z0-9]/-/g' | sed 's/--*/-/g' | cut -c1-50)
-BRANCH="night-shift/${SLUG}"
-WORKTREE_PATH="/tmp/worktrees/${SLUG}"
-
-git fetch origin
-git worktree add "$WORKTREE_PATH" -b "$BRANCH" "origin/$BASE_BRANCH"
-cd "$WORKTREE_PATH"
-```
-
-All work for this task happens inside WORKTREE_PATH. Never commit to main.
-(Rework: skip this — 3a-rework already created or reused the worktree/branch.)
 
 ### 3d. Implement (TDD)
 
@@ -392,12 +470,26 @@ Night Shift MCP → update_progress
   notes: "Writing failing tests for: <first requirement>"
 ```
 
-Read /mnt/skills/user/tdd/SKILL.md before writing any code.
-Follow Red → Green → Refactor for every logical unit:
-1. Red — Write a failing test for the next plan requirement
+Load the `tdd` skill before writing any code.
+Follow Red → Green → Refactor with unit/integration tests for every plan step:
+1. Red — Write a failing test for the next plan step
 2. Green — Write the minimum code to pass
 3. Refactor — Clean up without breaking the test
-4. Repeat for each plan step
+4. Run `just e2e` to see which scenarios now pass — they are the outer
+   target, never a replacement for the inner tests
+5. Repeat for each plan step
+
+- Build each external boundary the diff touches (third-party API, DB, queue,
+  storage) test-first too: its boundary test checks the exact request against
+  a sandbox, fake or tape, and the E2E tests use those same fakes and tapes.
+  A stub fake from the red proof grows into a real fake only through its
+  boundary test.
+- Sandbox or test-mode credentials only — never production keys.
+- Never edit, skip or weaken an E2E test file (`TEST_DISPUTE` → block).
+- **Fix loop:** after each round, `add_note` the failing-test count across
+  `just e2e`, `just boundary` and the unit suite. Keep going while it drops;
+  after two rounds in a row without a drop, stop and take the block path at
+  the end of 3e.
 
 Once tests are written and implementation begins:
 
@@ -423,20 +515,27 @@ Night Shift MCP → update_progress
   notes: "Running full test suite"
 ```
 
-```bash
-# Node
-[ -f package.json ] && npm test 2>&1 | tail -30
-# Python
-[ -f pyproject.toml ] && python -m pytest --tb=short 2>&1 | tail -30
-# Encore
-[ -f encore.app ] && encore test ./... 2>&1 | tail -30
-# Lint
-[ -f .eslintrc* ] && npx eslint . --max-warnings=0 2>&1 | tail -20
-```
+**G3.** On the final SHA, run each of these and record its result separately
+(command, exit status, pass/fail counts): `just e2e` (acceptance),
+`just boundary` (validation), `just verify` (lint, build, unit). All three must
+pass. (No-recipe fallback: the repo's own test + lint commands from "Detecting
+Project Conventions", flagged as such.) Then do the hand checks in
+[references/e2e-contract.md](references/e2e-contract.md#verify-g3):
+- `git diff "$RED_PROOF_SHA"..HEAD -- <E2E test files>` is empty (stub fakes
+  excluded, but each must now be backed by a boundary test);
+- each E2E test still exercises its full scenario;
+- new behaviour has its TDD unit/integration tests;
+- every boundary the diff touches has a boundary test;
+- no production credentials in tests, tapes or config.
+
+Store the three outputs and the hand-check results with `store_artifact`
+(`artifact_type: "summary_notes"`).
 
 Green tests are necessary, not sufficient: walk the FR/NFR list from 3a
-explicitly and point at concrete evidence (the test that exercises it, or the
-code that guarantees it) for each one.
+explicitly against evidence levels. **Done means** every FR is covered by a
+passing E2E test, and every NFR has `tested` or `demonstrated` evidence. An
+NFR resting only on `asserted` evidence (code reading or a manual claim) is
+recorded `partial` and is not done.
 
 **Validation evidence.** Follow
 [`references/validation-evidence.md`](references/validation-evidence.md). If
@@ -482,8 +581,10 @@ Night Shift MCP → record_requirement_status
 ```
 
 - `anchors` point at where the code satisfies it (new-file line ranges);
-  `evidence` is what proves it — prefer a test name, then a command, then a
-  code ref; `manual` only when nothing automatable exists.
+  `evidence` is what proves it. For an FR, use the passing E2E test
+  (`kind: test`, `ref: "<scenario id>: <test name>"`). For an NFR, put the
+  evidence level in `note`: `tested` = `test`, `demonstrated` = `command`,
+  `asserted` = `code` / `manual` (→ `partial`).
 - `partial` / `unmet` / `not_verifiable` are honest records, not failures to
   hide — record them before acting on them (fix attempts or block below).
 - `descoped` only when the ticket itself puts the requirement out of scope.
@@ -506,8 +607,8 @@ Night Shift MCP → add_note
          Requirements: <X>/<Y> FR met, <A>/<B> NFR met. <unmet ids>"
 ```
 
-If tests fail, or a requirement stays unmet or cannot be verified, after 2 fix
-attempts: commit what works, add_note with the details and unmet/unverified
+If tests fail, or a requirement stays unmet or cannot be verified, once the fix
+loop stalls (two rounds in a row without fewer failures): commit what works, add_note with the details and unmet/unverified
 requirement IDs, call `block_execution`, flag in the morning report under
 Issues Encountered, and continue to the next task. Do not call
 `complete_execution` or claim all requirements are met.
@@ -527,10 +628,10 @@ Get changed files:
 git diff origin/$BASE_BRANCH --name-only
 ```
 
-Review 1 — Clean Code (read /mnt/skills/user/clean-code/SKILL.md first):
+Review 1 — Clean Code (load the `clean-code` skill first):
 Focus on naming, function length, single responsibility, comments, error handling.
 
-Review 2 — Sandi Metz OO Design (read /mnt/skills/user/sandi-metz-reviewer/SKILL.md):
+Review 2 — Sandi Metz OO Design (load the `sandi-metz-reviewer` skill first):
 Focus on class responsibilities, Law of Demeter, message passing, flocking rules.
 
 Implement ALL review findings. Re-run test suite to confirm nothing broke.
@@ -635,7 +736,10 @@ finds nothing to check out.
 Generate a self-contained HTML summary (no external deps, inline CSS,
 `prefers-color-scheme`, no relative links — there's no PR yet to link to)
 covering: header with task title/date/Linear link, plan review verdict,
-per-file change table, test results, requirements coverage, validation
+per-file change table, test results (`RED_PROOF_SHA`, baseline and final
+`just e2e` / `just boundary` / `just verify` separately, anything resting on
+`asserted`, whether scenarios were agent-derived or the E2E contract was not
+applied), requirements coverage, validation
 evidence (the API exchanges and/or uploaded screenshots and video from 3e, as
 a ready-to-paste PR section), CLI reviewer statuses (including any
 Claude-producer exception), known issues.
@@ -685,7 +789,9 @@ TASKS COMPLETE (N)
     branch:  night-shift/add-user-search-endpoint  (pushed → origin)
     path:    /tmp/worktrees/add-user-search-endpoint
     Linear:  complete_execution called - issue updated
+    tests:   red proof a1b2c3d (3 scenarios) · e2e ✓ · boundary ✓ · verify ✓
     evidence: 4 API exchanges (FR-001, FR-002, NFR-001), shown below
+    flags:   scenarios agent-derived (unconfirmed) | none
 
 REWORKED — from feedback (R)
   [TECH-121] fix-date-formatting
@@ -705,6 +811,8 @@ BLOCKED (K)
 
 ISSUES ENCOUNTERED
   [TECH-124]: tests failing (redis mock); committed as-is, see worktree
+  [TECH-125]: TEST_DISPUTE on SC-02 (asserts behaviour the spec doesn't state)
+  [TECH-128]: E2E contract not applied — repo has no `just e2e` recipe
 
 CLI REVIEWS
   [TECH-123]: Codex + Claude completed on <SHA>; findings resolved
@@ -736,9 +844,14 @@ It is how the reviewer sees that the change works before reading any code.
 |-----------|-----------|--------------|
 | claim returns "already claimed" | — | Move to next execution |
 | No spec / empty acceptance criteria | skip_execution(reason "needs spec") | Log in report |
-| Opus plan review NO-GO twice | block_execution(reason) | Log in report |
-| Tests fail after 2 retries | add_note(failure details) + block_execution(reason) | Flag in report; do NOT complete |
-| Requirement unmet or unverified after 2 attempts | record_requirement_status(unmet / partial / not_verifiable + note) + add_note(requirement ids + evidence gaps) + block_execution(reason) | Flag in report; do NOT complete |
+| Baseline (`just e2e`/`boundary`/`verify`) red on base | block_execution("base is red: …") | Log in report; reuse for same repo + base SHA |
+| `just e2e`/`boundary` recipe missing | add_note(contract not applied) | Fallback verify; never edit the Justfile; flag in report |
+| FR not expressible as a scenario | skip_execution("needs spec: …") | Log in report |
+| Scenario test passes on base | skip_execution("already passes on base") | Log in report |
+| E2E test looks wrong (TEST_DISPUTE) | store_artifact(dispute) + block_execution("TEST_DISPUTE: …") | Never edit the test; flag in report |
+| Plan review NO-GO twice | block_execution(unresolved blockers) | Log in report |
+| Tests still fail after fix loop stalls (2 rounds without a drop) | add_note(failure details) + block_execution(reason) | Flag in report; do NOT complete |
+| Requirement unmet or unverified after the fix loop stalls | record_requirement_status(unmet / partial / not_verifiable + note) + add_note(requirement ids + evidence gaps) + block_execution(reason) | Flag in report; do NOT complete |
 | record_requirement_status rejects an id | — | Re-read the snapshot from get_issue_spec; use its ids verbatim, never ids from the live ticket |
 | complete_execution returns non-empty requirement_gaps | record the missing ids + add_note | Flag under ISSUES ENCOUNTERED |
 | Required CLI review unavailable or incomplete | block_execution(review failure) | Record reviewer/error; do NOT complete |
@@ -756,10 +869,17 @@ Never:
 - Write plan/review/summary files into the target repo (use store_artifact /
   summary_html instead — they end up in whatever the human eventually reviews)
 - Spec an under-specified ticket unattended and then implement it in the same run
+- Edit, skip or weaken an E2E test file after the red proof (raise `TEST_DISPUTE` → block)
+- Show the plan to the E2E test author, or let it touch non-test files
+- Use production keys or credentials in tests, tapes or fakes
+- Add or change a Justfile recipe (tier 2 — needs a human)
 
 ---
 
 ## Detecting Project Conventions
+
+Prefer the repo's `just e2e` / `just boundary` / `just verify` recipes. Only
+when they don't exist (the flagged fallback) use the stack's own commands:
 
 ```bash
 [ -f package-lock.json ] && echo "npm"
@@ -769,6 +889,15 @@ Never:
 [ -f go.mod ]    && echo "go"
 [ -f Cargo.toml ] && echo "rust"
 [ -f encore.app ] && echo "encore test ./..."
+```
+
+Fallback verify commands:
+
+```bash
+[ -f package.json ]   && npm test 2>&1 | tail -30
+[ -f pyproject.toml ] && python -m pytest --tb=short 2>&1 | tail -30
+[ -f encore.app ]     && encore test ./... 2>&1 | tail -30
+[ -f .eslintrc* ]     && npx eslint . --max-warnings=0 2>&1 | tail -20
 ```
 
 ---

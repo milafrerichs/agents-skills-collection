@@ -53,7 +53,7 @@ the human.
 Plain strings, one per FR/NFR, keeping the id prefix: `"FR-001: The system
 MUST …"`, `"NFR-001: …"`. Source them from the `functional_requirements` /
 `non_functional_requirements` arrays returned by `get_issue_spec` (3a) — the
-same list covered in the plan's requirements-coverage section (3b) and walked
+same list covered in the plan's requirements-coverage section (3c) and walked
 in verify (3e). Only fall back to the description's acceptance criteria when
 the spec has no FR/NFR sections.
 
