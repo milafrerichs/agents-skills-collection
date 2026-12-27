@@ -298,7 +298,10 @@ This is where "what does this code do, what are the risk factors, explain
 the critical pieces" gets captured — in the execution's review record,
 anchored to actual lines, not in a scratch file.
 
-**Self-review**: fix findings from your own read, re-run tests, then:
+**Self-review**: load the `clean-code` and `sandi-metz-reviewer` skills and
+review the diff against each (the same two lenses night-shift uses). Name the
+rule in each `selfReview` entry. Fix the findings, or tell the user why one is
+not worth fixing, re-run tests, then:
 ```
 Night Shift MCP -> store_review_report
   execution_id: <execution_id>
@@ -308,6 +311,7 @@ Night Shift MCP -> store_review_report
   outro:        "<first-person closing recommendation / open judgement calls>"
   requirements: [ "<FR/NFR>", ... ]
   planCheck:    [ { step, status: match|partial|diverged, note, narration }, ... ]
+                # one per numbered plan step, same label as in the plan
   selfReview:   [ { rule, verdict: pass|warn|fail, note }, ... ]
   tests:        { passed, failed, added }
   diff:         [ { name, add, del, lines: [ { k: ctx|add|del, text,

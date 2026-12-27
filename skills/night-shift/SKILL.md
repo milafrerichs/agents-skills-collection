@@ -327,7 +327,11 @@ Night Shift MCP → store_artifact
    editing an E2E test. If a feedback item explicitly asks to change an E2E
    test, the reviewer's request is the human agreement a `TEST_DISPUTE`
    needs: have a fresh test author make only that change in its own commit
-   and record it as the new `RED_PROOF_SHA`. In 3e, also record **every** snapshot id
+   and record it as the new `RED_PROOF_SHA`. If the prior run has no
+   `RED_PROOF_SHA` (it predates the contract, or its repo has no `e2e`
+   recipe), don't invent one: skip the E2E-diff check, cover the feedback
+   with tests written first, and flag "no red proof from the prior run" in
+   `outro` and the morning report. In 3e, also record **every** snapshot id
    again with `record_requirement_status` — statuses are read per round,
    so ids left unrecorded in this round show up as `missing`. In 3g, push
    the same branch/worktree you worked in — **a rework that is never pushed cannot be reviewed or picked
@@ -686,8 +690,12 @@ Night Shift MCP → store_critic_report
 
 Complete only after every ticket FR/NFR is verified as met, the confirmation
 is recorded, the required CLI reviews finish, and actionable findings are
-resolved. If final cleanup changes the reviewed candidate, repeat final
-CLI reviews before pushing and use that reviewed SHA for completion.
+resolved. **G3 must pass on the final SHA:** if anything was committed after 3e
+(self-review fixes, CLI review fixes, final cleanup), re-run `just e2e`,
+`just boundary`, `just verify` and the E2E-diff check, re-record any requirement
+whose status or evidence changed, and recapture validation evidence for any
+behaviour that changed. If final cleanup changes the reviewed candidate, repeat
+final CLI reviews before pushing and use that reviewed SHA for completion.
 
 Signal commit phase:
 
