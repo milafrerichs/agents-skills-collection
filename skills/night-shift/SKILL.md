@@ -539,7 +539,8 @@ Green tests are necessary, not sufficient: walk the FR/NFR list from 3a
 explicitly against evidence levels. **Done means** every FR is covered by a
 passing E2E test, and every NFR has `tested` or `demonstrated` evidence. An
 NFR resting only on `asserted` evidence (code reading or a manual claim) is
-recorded `partial` and is not done.
+recorded `partial` and is not done. (No-recipe fallback: an FR needs a passing
+automated test that exercises it instead of an E2E test.)
 
 **Validation evidence.** Follow
 [`references/validation-evidence.md`](references/validation-evidence.md). If
